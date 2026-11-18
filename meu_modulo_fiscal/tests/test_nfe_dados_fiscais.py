@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Snapshot fiscal e endereços copiados na nota (ticket 07)."""
 
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase
 
 from .nfe_helper import NfeTransferMixin
@@ -21,10 +21,16 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
             'company_id': cls.env.company.id,
             'company_ids': [(6, 0, [cls.env.company.id])],
         })
+        # A nota expõe a transferência: ler/atualizar a nota exige acesso ao
+        # estoque, como no fluxo real (spec, seção 7).
         cls.responsavel = cls.env['res.users'].create({
             'name': 'Responsável Fiscal NF-e',
             'login': 'nfe_responsavel_fiscal_dados',
-            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id, cls.grupo_responsavel.id])],
+            'groups_id': [(6, 0, [
+                cls.env.ref('base.group_user').id,
+                cls.env.ref('stock.group_stock_user').id,
+                cls.grupo_responsavel.id,
+            ])],
             'company_id': cls.env.company.id,
             'company_ids': [(6, 0, [cls.env.company.id])],
         })
@@ -88,6 +94,28 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
         self.assertEqual(nota.destinataria_numero, '767')
         self.assertEqual(nota.destinataria_municipio, 'Itacoatiara')
         self.assertEqual(nota.destinataria_uf, '13')
+
+    # ── Captura da origem protegida no servidor (FIXES ROUND 1) ─────────────
+    def test_write_direto_de_campos_de_captura_da_linha_e_rejeitado(self):
+        self._config_completa()
+        nota = self._nota(self._criar_transferencia())
+        linha = nota.linha_ids
+
+        for vals in (
+            {'quantidade': 1.0},
+            {'custo_unitario': 0.01},
+            {'product_id': False},
+            {'uom_id': False},
+            {'move_id': False},
+        ):
+            with self.assertRaises(UserError):
+                linha.with_user(self.usuario_nfe).write(vals)
+            # Nem o Responsável fiscal muda a captura por escrita direta: a
+            # única via é Atualizar da transferência.
+            with self.assertRaises(UserError):
+                linha.with_user(self.responsavel).write(vals)
+
+        self.assertEqual(linha.quantidade, 10.0)
 
     # ── Critério 5: snapshot não é recalculado ───────────────────────────────
     def test_mudanca_no_cadastro_e_na_config_nao_atualiza_a_nota(self):

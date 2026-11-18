@@ -32,6 +32,15 @@ AMBIENTE_SELECTION = [
     ('producao', 'Produção'),
 ]
 
+# finNFe. Constante compartilhada entre a configuração e o snapshot da nota
+# (o documento não repete a lista — review 17/11, sugestão).
+FINALIDADE_SELECTION = [
+    ('1', '1 - Normal'),
+    ('2', '2 - Complementar'),
+    ('3', '3 - Ajuste'),
+    ('4', '4 - Devolução de mercadoria'),
+]
+
 UF_IBGE_SELECTION = [
     ('11', 'RO - Rondônia'), ('12', 'AC - Acre'), ('13', 'AM - Amazonas'),
     ('14', 'RR - Roraima'), ('15', 'PA - Pará'), ('16', 'AP - Amapá'),
@@ -106,12 +115,7 @@ class NfeConfig(models.Model):
         default="Transferência de mercadoria",
     )
     finalidade = fields.Selection(
-        selection=[
-            ('1', '1 - Normal'),
-            ('2', '2 - Complementar'),
-            ('3', '3 - Ajuste'),
-            ('4', '4 - Devolução de mercadoria'),
-        ],
+        FINALIDADE_SELECTION,
         string="Finalidade",
         default='1',
     )

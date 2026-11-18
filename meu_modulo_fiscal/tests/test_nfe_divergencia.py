@@ -67,6 +67,34 @@ class TestNfeDivergencia(NfeTransferMixin, TransactionCase):
         self.assertTrue(nota.divergente)
         self.assertIn("removido", nota.divergencia_detalhe)
 
+    def test_atualizar_produto_recaptura_tributacao_completa(self):
+        """FIXES ROUND 1: item com produto novo recebe TODA a tributação."""
+        nota = self._nota()
+        outro = self.env['product.product'].create({
+            'name': 'Produto Trocado NF-e', 'is_storable': True,
+        })
+        ncm = self.env['br.ncm'].search([], limit=1)
+        outro.x_ncm_id = ncm
+        config = self.env['nfe.config'].search(
+            [('company_id', '=', nota.company_id.id)]
+        )
+        config.write({
+            'cfop': '5151', 'icms_cst_csosn': '00', 'origem': '1',
+            'pis_cst': '01', 'cofins_cst': '01',
+        })
+        self._move_realizado(nota).write({'product_id': outro.id})
+
+        nota.nfe_atualizar_da_transferencia()
+
+        linha = nota.linha_ids
+        self.assertEqual(linha.product_id, outro)
+        self.assertEqual(linha.ncm, ncm.code)
+        self.assertEqual(linha.cfop, '5151')
+        self.assertEqual(linha.icms_cst_csosn, '00')
+        self.assertEqual(linha.origem, '1')
+        self.assertEqual(linha.pis_cst, '01')
+        self.assertEqual(linha.cofins_cst, '01')
+
     # ── Bloqueio ─────────────────────────────────────────────────────────────
     def test_nota_divergente_nao_valida_nem_simula(self):
         nota = self._nota(quantidade=8.0)

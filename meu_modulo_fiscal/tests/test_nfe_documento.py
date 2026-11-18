@@ -141,6 +141,59 @@ class TestNfeDocumento(NfeTransferMixin, TransactionCase):
         self.assertEqual(self.env['stock.move.line'].search_count([]), linhas)
         self.assertEqual(self.env['account.move'].search_count([]), faturas)
 
+    # ── Guards do servidor (FIXES ROUND 1 — ticket 12) ──────────────────────
+    def _usuario_responsavel(self):
+        return self.env['res.users'].create({
+            'name': 'Responsável Fiscal Guardas',
+            'login': 'nfe_responsavel_guardas',
+            'groups_id': [(6, 0, [
+                self.env.ref('base.group_user').id,
+                self.env.ref('meu_modulo_fiscal.group_nfe_responsavel_fiscal').id,
+            ])],
+            'company_id': self.env.company.id,
+            'company_ids': [(6, 0, [self.env.company.id])],
+        })
+
+    def test_write_direto_de_state_e_rejeitado(self):
+        """Sem nfe_validar(), ninguém marca a nota como Validada por RPC."""
+        picking = self._criar_transferencia()
+        nota = self.env['nfe.documento']._nfe_obter_ou_criar(picking)
+        usuario = self._usuario_responsavel()
+
+        with self.assertRaises(UserError):
+            nota.with_user(usuario).write({'state': 'validada'})
+        with self.assertRaises(UserError):
+            nota.with_user(usuario).write({'pendencias': 'forjada'})
+
+        self.assertEqual(nota.state, 'rascunho')
+        self.assertFalse(nota.pendencias)
+
+    def test_write_direto_de_campos_de_origem_e_rejeitado(self):
+        picking = self._criar_transferencia()
+        nota = self.env['nfe.documento']._nfe_obter_ou_criar(picking)
+        usuario = self._usuario_responsavel()
+        outro_picking = self._criar_transferencia()
+
+        for vals in (
+            {'picking_id': outro_picking.id},
+            {'filial_id': False},
+            {'name': 'NFE/99999'},
+            {'data_preparacao': '2020-01-01 00:00:00'},
+        ):
+            with self.assertRaises(UserError):
+                nota.with_user(usuario).write(vals)
+
+        self.assertEqual(nota.picking_id, picking)
+        self.assertEqual(nota.filial_id, self.filial)
+
+    def test_fluxo_aprovado_continua_gravando_state(self):
+        """nfe_validar() passa pelo caminho aprovado (sudo), não pelo bypass."""
+        nota = self._nfe_preparar_nota_valida()
+
+        nota.nfe_validar()
+
+        self.assertEqual(nota.state, 'validada')
+
     # ── Acesso ───────────────────────────────────────────────────────────────
     def test_usuario_sem_grupo_nfe_nao_prepara(self):
         picking = self._criar_transferencia()

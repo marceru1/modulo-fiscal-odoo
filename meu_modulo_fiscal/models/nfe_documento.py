@@ -22,7 +22,12 @@ from odoo.exceptions import AccessError, UserError
 from odoo.tools import float_compare
 
 from .campos_fiscais import CST_PIS_COFINS, ICMS_CST_CSOSN_SELECTION, ORIGEM_SELECTION
-from .nfe_config import AMBIENTE_SELECTION, CRT_SELECTION, UF_IBGE_SELECTION
+from .nfe_config import (
+    AMBIENTE_SELECTION,
+    CRT_SELECTION,
+    FINALIDADE_SELECTION,
+    UF_IBGE_SELECTION,
+)
 
 NFE_STATE_SELECTION = [
     ('rascunho', 'Rascunho'),
@@ -86,15 +91,7 @@ class NfeDocumento(models.Model):
     ambiente = fields.Selection(AMBIENTE_SELECTION, string="Ambiente")
     serie = fields.Integer(string="Série")
     natureza_operacao = fields.Char(string="Natureza da operação")
-    finalidade = fields.Selection(
-        selection=[
-            ('1', '1 - Normal'),
-            ('2', '2 - Complementar'),
-            ('3', '3 - Ajuste'),
-            ('4', '4 - Devolução de mercadoria'),
-        ],
-        string="Finalidade",
-    )
+    finalidade = fields.Selection(FINALIDADE_SELECTION, string="Finalidade")
 
     # ── Snapshot fiscal da destinatária (config da filial, ticket 07) ────────
     destinataria_cnpj = fields.Char(string="CNPJ da destinatária")
@@ -195,6 +192,15 @@ class NfeDocumento(models.Model):
         'ambiente', 'serie', 'natureza_operacao', 'finalidade',
     )
 
+    # Campos de ORIGEM e de CONTROLE: definidos pela transferência e pelos
+    # métodos do próprio fluxo (Validar/Emitir/Atualizar). Escrita direta por
+    # RPC fora de ``env.su`` é um bypass do ciclo de estados e da captura da
+    # origem — rejeitada no servidor (review 17/11, Important 1).
+    CAMPOS_ORIGEM = (
+        'name', 'picking_id', 'company_id', 'filial_id', 'state',
+        'pendencias', 'data_movimentacao', 'data_preparacao',
+    )
+
     pode_editar_fiscal = fields.Boolean(compute='_compute_pode_editar_fiscal')
 
     @api.depends_context('uid')
@@ -204,6 +210,15 @@ class NfeDocumento(models.Model):
             documento.pode_editar_fiscal = pode
 
     def write(self, vals):
+        # Origem/estado só mudam pelos métodos aprovados (com sudo). Fora de
+        # ``env.su``, escrever ``state``/``pendencias`` permitiria marcar uma
+        # nota como Validada sem passar por nfe_validar().
+        origem = [campo for campo in self.CAMPOS_ORIGEM if campo in vals]
+        if origem and not self.env.su:
+            raise UserError(
+                _("Os campos de origem e situação da NF-e não podem ser alterados "
+                  "diretamente: %s.") % ", ".join(origem)
+            )
         fiscal = any(campo in vals for campo in self.CAMPOS_FISCAIS)
         if fiscal:
             if not self.env.su and not self.env.user.has_group(GRUPO_RESPONSAVEL_FISCAL):
@@ -228,14 +243,15 @@ class NfeDocumento(models.Model):
         pendencias = self._nfe_pendencias()
         if pendencias:
             # Pendência mantém (ou devolve) a nota em Rascunho: nota com
-            # pendência não pode estar Validada.
-            self.write({
+            # pendência não pode estar Validada. ``sudo``: ``state`` e
+            # ``pendencias`` são transições controladas (guarda do write).
+            self.sudo().write({
                 'state': 'rascunho',
                 'pendencias': "\n".join(pendencias),
             })
             # Recarrega o form para o operador ver as pendências gravadas.
             return self._nfe_acao_reabrir()
-        self.write({'state': 'validada', 'pendencias': False})
+        self.sudo().write({'state': 'validada', 'pendencias': False})
         return True
 
     def _nfe_acao_reabrir(self):
@@ -484,22 +500,30 @@ class NfeDocumento(models.Model):
         for move in moves:
             linha = por_move.pop(move.id, None)
             if not linha:
-                self.write({'linha_ids': [(0, 0, self._nfe_linha_vals(move, config))]})
+                self.sudo().write({
+                    'linha_ids': [(0, 0, self._nfe_linha_vals(move, config))],
+                })
                 continue
             vals = {'quantidade': move.quantity}
             if move.product_id != linha.product_id or move.product_uom != linha.uom_id:
+                # Produto/unidade mudaram: recaptura FISCAL COMPLETA do item
+                # (não só NCM/custo), com o mesmo helper da criação — senão a
+                # linha antiga fica com tributação de outro produto (review
+                # 17/11, Important 3).
+                vals.update(self._nfe_linha_vals_fiscais(move, config))
                 vals.update({
                     'product_id': move.product_id.id,
                     'uom_id': move.product_uom.id,
-                    'descricao': move.product_id.display_name,
-                    'ncm': move.product_id.x_ncm_id.code,
                     'custo_unitario': self._nfe_custo_unitario(move),
                 })
             # Sempre regrava: os valores vêm da origem (idempotente).
             linha.sudo().write(vals)
-        for linha in por_move.values():
-            linha.sudo().unlink()
-        self.write({'state': 'rascunho', 'pendencias': False})
+        if por_move:
+            # Batch (idempotente): os valores vêm da origem, nunca do usuário.
+            self.env['nfe.documento.linha'].browse(
+                [linha.id for linha in por_move.values()]
+            ).sudo().unlink()
+        self.sudo().write({'state': 'rascunho', 'pendencias': False})
         return self._nfe_acao_reabrir()
 
     # ── Referência ───────────────────────────────────────────────────────────
@@ -619,15 +643,27 @@ class NfeDocumento(models.Model):
         """
         if config is None:
             config = self._nfe_config_da_empresa(move.picking_id.company_id)
-        produto = move.product_id
-        return {
+        vals = {
             'move_id': move.id,
-            'product_id': produto.id,
+            'product_id': move.product_id.id,
             'uom_id': move.product_uom.id,
             'quantidade': move.quantity,
             'custo_unitario': self._nfe_custo_unitario(move),
-            'descricao': produto.display_name,
-            'ncm': produto.x_ncm_id.code,
+        }
+        vals.update(self._nfe_linha_vals_fiscais(move, config))
+        return vals
+
+    @api.model
+    def _nfe_linha_vals_fiscais(self, move, config):
+        """Snapshot fiscal do item: descrição, NCM e tributação da operação.
+
+        Helper ÚNICO usado na criação da linha e na recaptura do Atualizar da
+        transferência — os dois caminhos não podem divergir (review 17/11,
+        Important 3). O CFOP comercial do produto NUNCA é usado aqui.
+        """
+        return {
+            'descricao': move.product_id.display_name,
+            'ncm': move.product_id.x_ncm_id.code,
             'origem': config.origem,
             'cfop': config.cfop,
             'icms_cst_csosn': config.icms_cst_csosn,
@@ -713,6 +749,11 @@ class NfeDocumentoLinha(models.Model):
         'descricao', 'ncm', 'origem', 'cfop', 'icms_cst_csosn', 'pis_cst', 'cofins_cst',
     )
 
+    # Capturados da origem; a única forma autorizada de mudança é o botão
+    # Atualizar da transferência (que escreve com sudo). Readonly na tela não
+    # é proteção no servidor (review 17/11, Important 2).
+    CAMPOS_CAPTURA = ('product_id', 'uom_id', 'quantidade', 'custo_unitario', 'move_id')
+
     pode_editar_fiscal = fields.Boolean(compute='_compute_pode_editar_fiscal')
 
     @api.depends('documento_id')
@@ -721,6 +762,12 @@ class NfeDocumentoLinha(models.Model):
             linha.pode_editar_fiscal = linha.documento_id.pode_editar_fiscal
 
     def write(self, vals):
+        captura = [campo for campo in self.CAMPOS_CAPTURA if campo in vals]
+        if captura and not self.env.su:
+            raise UserError(
+                _("Produto, unidade, quantidade e custo do item vêm da transferência "
+                  "e só mudam por Atualizar da transferência: %s.") % ", ".join(captura)
+            )
         fiscal = any(campo in vals for campo in self.CAMPOS_FISCAIS)
         if fiscal and not self.env.su and not self.env.user.has_group(GRUPO_RESPONSAVEL_FISCAL):
             raise AccessError(
@@ -729,7 +776,8 @@ class NfeDocumentoLinha(models.Model):
         resultado = super().write(vals)
         if fiscal:
             # Ajuste tributário por item em nota Validada exige nova validação.
-            self.documento_id.filtered(lambda doc: doc.state == 'validada').write({
+            # ``sudo``: a transição de estado é controlada no write do documento.
+            self.documento_id.filtered(lambda doc: doc.state == 'validada').sudo().write({
                 'state': 'rascunho',
                 'pendencias': False,
             })
