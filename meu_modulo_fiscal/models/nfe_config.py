@@ -19,10 +19,14 @@ particular nada é escrito nos campos da aba Fiscal NFC-e
 (``x_ambiente_fiscal``, ``x_csc_*``, ``x_endereco_linha*``).
 """
 
+import logging
+
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
 from .campos_fiscais import CST_PIS_COFINS, ICMS_CST_CSOSN_SELECTION, ORIGEM_SELECTION
+
+_logger = logging.getLogger(__name__)
 
 # Códigos IBGE das UFs. Lista intencionalmente separada da usada em
 # res.company.x_uf_codigo: aquele campo alimenta a chave da NFC-e no PDV e não
@@ -312,8 +316,17 @@ class NfeConfig(models.Model):
                 'telefone': config.telefone,
                 'uf': config.uf,
             })
-            if vals:
+            if not vals:
+                continue
+            try:
                 config.write(vals)
+            except ValidationError:
+                # Configuração existente com valor fora do formato novo: não
+                # impede o upgrade — a pendência aparece na validação da nota.
+                _logger.warning(
+                    "NF-e: sugestões não aplicadas à configuração da empresa %s",
+                    config.company_id.name,
+                )
 
     # ── Conferência ──────────────────────────────────────────────────────────
     def write(self, vals):
