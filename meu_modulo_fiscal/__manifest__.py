@@ -62,6 +62,9 @@
         'views/nfe_menus.xml',
         # nfe-modelo-55: referência estável do documento (noupdate).
         'data/nfe_sequence.xml',
+        # nfe-modelo-55 (revisão 18/11): sugestões iniciais da configuração
+        # NF-e a partir do cadastro nativo, só em campo vazio (idempotente).
+        'data/nfe_config_sugestoes.xml',
     ],
     'assets': {
         'point_of_sale._assets_pos': [

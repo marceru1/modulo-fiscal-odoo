@@ -9,11 +9,16 @@
                     <group>
                         <group string="Empresa">
                             <field name="company_id" options="{'no_create': True}"/>
+                            <field name="razao_social"/>
+                            <field name="nome_fantasia"/>
                             <field name="cnpj"/>
                             <field name="ie"/>
+                            <field name="telefone" class="o_force_ltr"/>
+                            <field name="email_fiscal" widget="email"/>
                         </group>
-                        <group string="Identificação fiscal">
+                        <group string="Regime e situação">
                             <field name="crt"/>
+                            <field name="ind_ie_dest"/>
                             <field name="ibge_municipio"/>
                             <field name="ambiente"/>
                             <field name="serie"/>
@@ -30,6 +35,16 @@
                             <field name="municipio"/>
                             <field name="uf"/>
                             <field name="cep"/>
+                        </group>
+                    </group>
+                    <group string="Dados complementares (usar somente quando aplicáveis)">
+                        <group>
+                            <field name="inscricao_municipal"/>
+                            <field name="cnae"/>
+                        </group>
+                        <group>
+                            <field name="iest"/>
+                            <field name="isuf"/>
                         </group>
                     </group>
                     <div class="alert alert-warning" role="status" invisible="conferida">
@@ -63,6 +78,7 @@
         <field name="arch" type="xml">
             <list>
                 <field name="company_id"/>
+                <field name="razao_social"/>
                 <field name="cnpj"/>
                 <field name="crt"/>
                 <field name="ambiente"/>

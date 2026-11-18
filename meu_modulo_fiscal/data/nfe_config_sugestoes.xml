@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Sugestões iniciais da configuração NF-e (ticket 02, revisão 18/11).
+
+        Idempotente: preenche apenas os campos VAZIOS de CNPJ, IE, telefone e
+        UF a partir do cadastro nativo da empresa. Roda no install e em cada
+        -u, então uma configuração criada antes desta revisão (quando CNPJ/IE
+        eram apenas exibidos do cadastro) não perde nem zera valores, e nada
+        já conferido é sobrescrito (critério 12). Nunca escreve nos campos da
+        aba Fiscal NFC-e.
+    -->
+    <function model="nfe.config" name="_nfe_preencher_sugestoes"/>
+</odoo>

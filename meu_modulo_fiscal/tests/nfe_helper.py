@@ -64,9 +64,18 @@ class NfeTransferMixin:
 
     @classmethod
     def _nfe_config_completa(cls, empresa=None, **overrides):
-        """Configuração fiscal completa (endereço + operação conferida)."""
+        """Configuração fiscal completa (endereço + operação conferida).
+
+        Inclui a identificação da aba NF-e (razão social, CNPJ, IE, indIEDest)
+        criada na revisão de 18/11: a validação por papel exige esses campos.
+        """
+        empresa = empresa or cls.env.company
         vals = dict(
-            company_id=(empresa or cls.env.company).id,
+            company_id=empresa.id,
+            razao_social='Razão Social %s' % empresa.name,
+            cnpj=empresa.x_cnpj or '26343314000180',
+            ie=empresa.x_ie or '053917464',
+            ind_ie_dest='1',
             crt='1',
             ibge_municipio='1302702',
             ambiente='homologacao',
@@ -92,10 +101,12 @@ class NfeTransferMixin:
     @classmethod
     def _nfe_preparar_nota_valida(cls, **kw):
         """Cenário completo: emitente e filial configurados → nota validável."""
-        cls._nfe_config_completa()
-        cls._nfe_config_completa(cls.filial)
+        # CNPJ/IE nativos ANTES da configuração: a sugestão inicial da aba
+        # NF-e copia o cadastro só na criação.
         cls.env.company.write({'x_cnpj': '26343314000180', 'x_ie': '053917464'})
         cls.filial.write({'x_cnpj': '11222333000144', 'x_ie': '999888777'})
+        cls._nfe_config_completa()
+        cls._nfe_config_completa(cls.filial)
         cls.produto.with_company(cls.env.company).standard_price = 10.0
         cls.produto.x_ncm_id = cls.env['br.ncm'].search([], limit=1)
         picking = cls._criar_transferencia(**kw)

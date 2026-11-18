@@ -16,4 +16,6 @@ from . import report_pos_order
 # NF-e modelo 55: origem na transferência de estoque (feature nfe-modelo-55).
 from . import stock_picking
 from . import nfe_config
+# Aba NF-e na página da empresa: janela para o nfe.config (fonte única).
+from . import res_company_nfe
 from . import nfe_documento
