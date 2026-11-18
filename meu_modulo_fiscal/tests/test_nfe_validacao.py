@@ -99,6 +99,63 @@ class TestNfeValidacao(NfeTransferMixin, TransactionCase):
         self.assertEqual(nota.state, 'rascunho')
         self.assertIn("Filial destinatária", nota.pendencias)
 
+    # ── Validação por PAPEL (amenda 18/11 — critérios 14 e 19) ──────────────
+    def test_destinataria_sem_crt_serie_ou_ambiente_valida(self):
+        """Critério 19: receber a nota não exige emissão própria."""
+        nota = self._nfe_preparar_nota_valida()
+        nota.write({'destinataria_crt': False})
+
+        nota.nfe_validar()
+
+        self.assertEqual(nota.state, 'validada', nota.pendencias)
+        self.assertFalse(nota.destinataria_crt)
+
+    def test_destinataria_sem_ind_ie_dest_nao_valida(self):
+        nota = self._nfe_preparar_nota_valida()
+        nota.write({'destinataria_ind_ie_dest': False})
+
+        nota.nfe_validar()
+
+        self.assertEqual(nota.state, 'rascunho')
+        self.assertIn("Destinatária: situação perante o ICMS (indIEDest) ausente", nota.pendencias)
+
+    def test_destinataria_contribuinte_sem_ie_nao_valida(self):
+        nota = self._nfe_preparar_nota_valida()
+        nota.write({'destinataria_ind_ie_dest': '1', 'destinataria_ie': False})
+
+        nota.nfe_validar()
+
+        self.assertEqual(nota.state, 'rascunho')
+        self.assertIn("Destinatária: Inscrição Estadual ausente", nota.pendencias)
+
+    def test_destinataria_nao_contribuinte_sem_ie_valida(self):
+        nota = self._nfe_preparar_nota_valida()
+        nota.write({'destinataria_ind_ie_dest': '9', 'destinataria_ie': False})
+
+        nota.nfe_validar()
+
+        self.assertEqual(nota.state, 'validada', nota.pendencias)
+
+    def test_emitente_exige_identificacao_e_razao_social(self):
+        nota = self._nfe_preparar_nota_valida()
+        nota.write({'emitente_razao_social': False, 'emitente_ie': False})
+
+        nota.nfe_validar()
+
+        self.assertEqual(nota.state, 'rascunho')
+        self.assertIn("Emitente: razão social ausente", nota.pendencias)
+        self.assertIn("Emitente: Inscrição Estadual ausente", nota.pendencias)
+
+    def test_pendencia_identifica_empresa_e_campo(self):
+        nota = self._nfe_preparar_nota_valida()
+        nota.write({'destinataria_bairro': False})
+
+        nota.nfe_validar()
+
+        pendencias = nota.pendencias
+        self.assertIn("Destinatária: bairro ausente", pendencias)
+        self.assertIn(self.filial.name, pendencias)
+
     # ── Volta para Rascunho ao corrigir ──────────────────────────────────────
     def test_editar_item_fiscal_de_nota_validada_volta_para_rascunho(self):
         nota = self._nfe_preparar_nota_valida()

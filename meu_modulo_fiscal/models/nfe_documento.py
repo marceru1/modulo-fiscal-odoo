@@ -435,8 +435,11 @@ class NfeDocumento(models.Model):
                 "Transferência: %s" % linha for linha in str(erro).splitlines()
             )
 
-        pendencias.extend(self._nfe_pendencias_empresa('emitente', "Emitente"))
-        pendencias.extend(self._nfe_pendencias_empresa('destinataria', "Destinatária"))
+        # Validação por PAPEL (spec 6.1, critérios 14 e 19): a emitente tem
+        # que poder emitir; a destinatária só precisa RECEBER a nota — dela
+        # não se exige CRT, série nem ambiente de emissão.
+        pendencias.extend(self._nfe_pendencias_emitente())
+        pendencias.extend(self._nfe_pendencias_destinataria())
 
         config = self._nfe_config_da_empresa(self.company_id)
         if not config:
@@ -464,24 +467,51 @@ class NfeDocumento(models.Model):
 
         return pendencias
 
-    def _nfe_pendencias_empresa(self, prefixo, rotulo):
-        campos = (
-            ('cnpj', "CNPJ"),
-            ('ie', "Inscrição Estadual"),
-            ('crt', "CRT"),
-            ('ibge_municipio', "código IBGE do município"),
-            ('logradouro', "logradouro"),
-            ('numero', "número"),
-            ('bairro', "bairro"),
-            ('municipio', "município"),
-            ('uf', "UF"),
-            ('cep', "CEP"),
-        )
+    # Endereço fiscal: exigido dos dois lados (enderEmit e enderDest).
+    CAMPOS_ENDERECO = (
+        ('ibge_municipio', "código IBGE do município"),
+        ('logradouro', "logradouro"),
+        ('numero', "número"),
+        ('bairro', "bairro"),
+        ('municipio', "município"),
+        ('uf', "UF"),
+        ('cep', "CEP"),
+    )
+
+    def _nfe_pendencias_empresa(self, prefixo, rotulo, campos):
+        empresa = self.company_id if prefixo == 'emitente' else self.filial_id
+        sufixo_empresa = " (%s)" % empresa.name if empresa else ""
         return [
-            "%s: %s ausente." % (rotulo, nome)
+            "%s: %s ausente%s." % (rotulo, nome, sufixo_empresa)
             for sufixo, nome in campos
             if not self['%s_%s' % (prefixo, sufixo)]
         ]
+
+    def _nfe_pendencias_emitente(self):
+        """Emitente: identificação fiscal completa + endereço + CRT."""
+        campos = (
+            ('razao_social', "razão social"),
+            ('cnpj', "CNPJ"),
+            ('ie', "Inscrição Estadual"),
+            ('crt', "CRT"),
+        ) + self.CAMPOS_ENDERECO
+        return self._nfe_pendencias_empresa('emitente', "Emitente", campos)
+
+    def _nfe_pendencias_destinataria(self):
+        """Destinatária: identificação + situação perante o ICMS + endereço.
+
+        Sem CRT, série ou ambiente: ela só recebe a transferência (critério 19).
+        A IE é exigida quando o indicador diz que ela é contribuinte.
+        """
+        campos = (
+            ('razao_social', "razão social"),
+            ('cnpj', "CNPJ"),
+            ('ind_ie_dest', "situação perante o ICMS (indIEDest)"),
+        )
+        if self.destinataria_ind_ie_dest == '1':
+            campos += (('ie', "Inscrição Estadual"),)
+        campos += self.CAMPOS_ENDERECO
+        return self._nfe_pendencias_empresa('destinataria', "Destinatária", campos)
 
     @api.depends('linha_ids.total_linha')
     def _compute_total_produtos(self):
