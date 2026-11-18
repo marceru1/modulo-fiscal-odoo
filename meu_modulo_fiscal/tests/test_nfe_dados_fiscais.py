@@ -95,6 +95,43 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
         self.assertEqual(nota.destinataria_municipio, 'Itacoatiara')
         self.assertEqual(nota.destinataria_uf, '13')
 
+    def test_snapshot_da_identificacao_das_duas_empresas(self):
+        """Revisão 18/11 (DEC-010): identificação completa da aba NF-e."""
+        config = self._config_completa()
+        config.write({
+            'razao_social': 'LOJAS 20+ ROUPAS E ACESSORIOS LTDA',
+            'nome_fantasia': 'LOJAS 20+',
+            'telefone': '9233334444',
+            'email_fiscal': 'fiscal@lojas20.com.br',
+            'inscricao_municipal': '123456',
+            'cnae': '4781400',
+            'iest': '053917464',
+            'isuf': '210220125',
+        })
+        config_filial = self._config_completa(self.filial)
+        config_filial.write({
+            'razao_social': 'LOJAS 20+ RIO PRETO',
+            'ind_ie_dest': '9',
+            'telefone': '9235556666',
+            'email_fiscal': 'riopreto@lojas20.com.br',
+        })
+        nota = self._nota(self._criar_transferencia())
+
+        self.assertEqual(nota.emitente_razao_social, 'LOJAS 20+ ROUPAS E ACESSORIOS LTDA')
+        self.assertEqual(nota.emitente_nome_fantasia, 'LOJAS 20+')
+        self.assertEqual(nota.emitente_telefone, '9233334444')
+        self.assertEqual(nota.emitente_email_fiscal, 'fiscal@lojas20.com.br')
+        self.assertEqual(nota.emitente_inscricao_municipal, '123456')
+        self.assertEqual(nota.emitente_cnae, '4781400')
+        self.assertEqual(nota.emitente_iest, '053917464')
+        self.assertEqual(nota.emitente_isuf, '210220125')
+        self.assertEqual(nota.emitente_crt, config.crt)
+
+        self.assertEqual(nota.destinataria_razao_social, 'LOJAS 20+ RIO PRETO')
+        self.assertEqual(nota.destinataria_ind_ie_dest, '9')
+        self.assertEqual(nota.destinataria_telefone, '9235556666')
+        self.assertEqual(nota.destinataria_email_fiscal, 'riopreto@lojas20.com.br')
+
     # ── Captura da origem protegida no servidor (FIXES ROUND 1) ─────────────
     def test_write_direto_de_campos_de_captura_da_linha_e_rejeitado(self):
         self._config_completa()
@@ -116,6 +153,46 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
                 linha.with_user(self.responsavel).write(vals)
 
         self.assertEqual(linha.quantidade, 10.0)
+
+    # ── Atualização cadastral explícita (ticket 07 amendado) ────────────────
+    def test_atualizar_cadastro_recaptura_e_preserva_itens(self):
+        config = self._config_completa()
+        nota = self._nota(self._criar_transferencia())
+        quantidade = nota.linha_ids.quantidade
+        custo = nota.linha_ids.custo_unitario
+        nome_antigo = nota.emitente_razao_social
+
+        # Cadastro muda DEPOIS do preparo: a nota não muda sozinha...
+        config.write({'razao_social': 'RAZÃO NOVA', 'bairro': 'Bairro Novo'})
+        self.assertEqual(nota.emitente_razao_social, nome_antigo)
+        self.assertEqual(nota.emitente_bairro, 'Centro')
+
+        # ...até a atualização cadastral EXPLÍCITA.
+        nota.nfe_atualizar_cadastro()
+
+        self.assertEqual(nota.emitente_razao_social, 'RAZÃO NOVA')
+        self.assertEqual(nota.emitente_bairro, 'Bairro Novo')
+        self.assertEqual(nota.state, 'rascunho')
+        self.assertEqual(nota.linha_ids.quantidade, quantidade)
+        self.assertEqual(nota.linha_ids.custo_unitario, custo)
+
+    def test_atualizar_cadastro_volta_nota_validada_para_rascunho(self):
+        nota = self._nfe_preparar_nota_valida()
+        nota.nfe_validar()
+        self.assertEqual(nota.state, 'validada')
+
+        nota.nfe_atualizar_cadastro()
+
+        self.assertEqual(nota.state, 'rascunho')
+
+    def test_atualizar_cadastro_so_responsavel(self):
+        self._config_completa()
+        nota = self._nota(self._criar_transferencia())
+
+        with self.assertRaises(AccessError):
+            nota.with_user(self.usuario_nfe).nfe_atualizar_cadastro()
+
+        nota.with_user(self.responsavel).nfe_atualizar_cadastro()
 
     # ── Critério 5: snapshot não é recalculado ───────────────────────────────
     def test_mudanca_no_cadastro_e_na_config_nao_atualiza_a_nota(self):

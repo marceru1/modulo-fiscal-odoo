@@ -28,6 +28,11 @@
                             groups="meu_modulo_fiscal.group_nfe_usuario"
                             invisible="not divergente"
                             confirm="Sincronizar produtos e quantidades com a transferência? O custo já capturado dos itens existentes é preservado e a nota volta para Rascunho."/>
+                    <button name="nfe_atualizar_cadastro" type="object"
+                            string="Atualizar cadastro"
+                            class="btn-secondary"
+                            groups="meu_modulo_fiscal.group_nfe_responsavel_fiscal"
+                            confirm="Recapturar identificação e endereços das abas NF-e das duas empresas? A nota volta para Rascunho; itens, quantidades e custos são preservados."/>
                     <field name="divergente" invisible="1"/>
                     <field name="state" widget="statusbar" statusbar_visible="rascunho,validada"/>
                 </header>
@@ -113,37 +118,59 @@
                                 <field name="serie" readonly="not pode_editar_fiscal"/>
                             </group>
                             <group string="Emitente">
-                                <group>
+                                <group string="Identificação">
+                                    <field name="emitente_razao_social" readonly="not pode_editar_fiscal"/>
+                                    <field name="emitente_nome_fantasia" readonly="not pode_editar_fiscal"/>
                                     <field name="emitente_cnpj" readonly="not pode_editar_fiscal"/>
                                     <field name="emitente_ie" readonly="not pode_editar_fiscal"/>
+                                    <field name="emitente_ind_ie_dest" readonly="not pode_editar_fiscal"/>
                                     <field name="emitente_crt" readonly="not pode_editar_fiscal"/>
-                                    <field name="emitente_ibge_municipio" readonly="not pode_editar_fiscal"/>
+                                    <field name="emitente_telefone" readonly="not pode_editar_fiscal"/>
+                                    <field name="emitente_email_fiscal" readonly="not pode_editar_fiscal"/>
                                 </group>
-                                <group>
+                                <group string="Endereço">
                                     <field name="emitente_logradouro" readonly="not pode_editar_fiscal"/>
                                     <field name="emitente_numero" readonly="not pode_editar_fiscal"/>
                                     <field name="emitente_complemento" readonly="not pode_editar_fiscal"/>
                                     <field name="emitente_bairro" readonly="not pode_editar_fiscal"/>
                                     <field name="emitente_municipio" readonly="not pode_editar_fiscal"/>
+                                    <field name="emitente_ibge_municipio" readonly="not pode_editar_fiscal"/>
                                     <field name="emitente_uf" readonly="not pode_editar_fiscal"/>
                                     <field name="emitente_cep" readonly="not pode_editar_fiscal"/>
                                 </group>
+                                <group string="Complementares">
+                                    <field name="emitente_inscricao_municipal" readonly="not pode_editar_fiscal"/>
+                                    <field name="emitente_cnae" readonly="not pode_editar_fiscal"/>
+                                    <field name="emitente_iest" readonly="not pode_editar_fiscal"/>
+                                    <field name="emitente_isuf" readonly="not pode_editar_fiscal"/>
+                                </group>
                             </group>
                             <group string="Destinatária">
-                                <group>
+                                <group string="Identificação">
+                                    <field name="destinataria_razao_social" readonly="not pode_editar_fiscal"/>
+                                    <field name="destinataria_nome_fantasia" readonly="not pode_editar_fiscal"/>
                                     <field name="destinataria_cnpj" readonly="not pode_editar_fiscal"/>
                                     <field name="destinataria_ie" readonly="not pode_editar_fiscal"/>
+                                    <field name="destinataria_ind_ie_dest" readonly="not pode_editar_fiscal"/>
                                     <field name="destinataria_crt" readonly="not pode_editar_fiscal"/>
-                                    <field name="destinataria_ibge_municipio" readonly="not pode_editar_fiscal"/>
+                                    <field name="destinataria_telefone" readonly="not pode_editar_fiscal"/>
+                                    <field name="destinataria_email_fiscal" readonly="not pode_editar_fiscal"/>
                                 </group>
-                                <group>
+                                <group string="Endereço">
                                     <field name="destinataria_logradouro" readonly="not pode_editar_fiscal"/>
                                     <field name="destinataria_numero" readonly="not pode_editar_fiscal"/>
                                     <field name="destinataria_complemento" readonly="not pode_editar_fiscal"/>
                                     <field name="destinataria_bairro" readonly="not pode_editar_fiscal"/>
                                     <field name="destinataria_municipio" readonly="not pode_editar_fiscal"/>
+                                    <field name="destinataria_ibge_municipio" readonly="not pode_editar_fiscal"/>
                                     <field name="destinataria_uf" readonly="not pode_editar_fiscal"/>
                                     <field name="destinataria_cep" readonly="not pode_editar_fiscal"/>
+                                </group>
+                                <group string="Complementares">
+                                    <field name="destinataria_inscricao_municipal" readonly="not pode_editar_fiscal"/>
+                                    <field name="destinataria_cnae" readonly="not pode_editar_fiscal"/>
+                                    <field name="destinataria_iest" readonly="not pode_editar_fiscal"/>
+                                    <field name="destinataria_isuf" readonly="not pode_editar_fiscal"/>
                                 </group>
                             </group>
                         </page>

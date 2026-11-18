@@ -26,6 +26,7 @@ from .nfe_config import (
     AMBIENTE_SELECTION,
     CRT_SELECTION,
     FINALIDADE_SELECTION,
+    IND_IE_DEST_SELECTION,
     UF_IBGE_SELECTION,
 )
 
@@ -77,9 +78,20 @@ class NfeDocumento(models.Model):
     )
 
     # ── Snapshot fiscal do emitente (config da empresa, ticket 07) ───────────
+    emitente_razao_social = fields.Char(string="Razão social (emitente)")
+    emitente_nome_fantasia = fields.Char(string="Nome fantasia (emitente)")
     emitente_cnpj = fields.Char(string="CNPJ do emitente")
     emitente_ie = fields.Char(string="IE do emitente")
+    emitente_ind_ie_dest = fields.Selection(
+        IND_IE_DEST_SELECTION, string="Situação perante o ICMS (emitente)",
+    )
     emitente_crt = fields.Selection(CRT_SELECTION, string="CRT do emitente")
+    emitente_telefone = fields.Char(string="Telefone (emitente)")
+    emitente_email_fiscal = fields.Char(string="E-mail fiscal (emitente)")
+    emitente_inscricao_municipal = fields.Char(string="Inscrição municipal (emitente)")
+    emitente_cnae = fields.Char(string="CNAE fiscal (emitente)")
+    emitente_iest = fields.Char(string="IEST (emitente)")
+    emitente_isuf = fields.Char(string="ISUF (emitente)")
     emitente_ibge_municipio = fields.Char(string="IBGE do município (emitente)")
     emitente_logradouro = fields.Char(string="Logradouro (emitente)")
     emitente_numero = fields.Char(string="Número (emitente)")
@@ -94,9 +106,20 @@ class NfeDocumento(models.Model):
     finalidade = fields.Selection(FINALIDADE_SELECTION, string="Finalidade")
 
     # ── Snapshot fiscal da destinatária (config da filial, ticket 07) ────────
+    destinataria_razao_social = fields.Char(string="Razão social (destinatária)")
+    destinataria_nome_fantasia = fields.Char(string="Nome fantasia (destinatária)")
     destinataria_cnpj = fields.Char(string="CNPJ da destinatária")
     destinataria_ie = fields.Char(string="IE da destinatária")
+    destinataria_ind_ie_dest = fields.Selection(
+        IND_IE_DEST_SELECTION, string="Situação perante o ICMS (destinatária)",
+    )
     destinataria_crt = fields.Selection(CRT_SELECTION, string="CRT da destinatária")
+    destinataria_telefone = fields.Char(string="Telefone (destinatária)")
+    destinataria_email_fiscal = fields.Char(string="E-mail fiscal (destinatária)")
+    destinataria_inscricao_municipal = fields.Char(string="Inscrição municipal (destinatária)")
+    destinataria_cnae = fields.Char(string="CNAE fiscal (destinatária)")
+    destinataria_iest = fields.Char(string="IEST (destinatária)")
+    destinataria_isuf = fields.Char(string="ISUF (destinatária)")
     destinataria_ibge_municipio = fields.Char(string="IBGE do município (destinatária)")
     destinataria_logradouro = fields.Char(string="Logradouro (destinatária)")
     destinataria_numero = fields.Char(string="Número (destinatária)")
@@ -182,10 +205,18 @@ class NfeDocumento(models.Model):
     # Dados fiscais e de endereço: somente o Responsável fiscal corrige
     # (spec, decisões 4 e 7). O snapshot vem da configuração na preparação.
     CAMPOS_FISCAIS = (
-        'emitente_cnpj', 'emitente_ie', 'emitente_crt', 'emitente_ibge_municipio',
+        'emitente_razao_social', 'emitente_nome_fantasia',
+        'emitente_cnpj', 'emitente_ie', 'emitente_ind_ie_dest',
+        'emitente_crt', 'emitente_telefone', 'emitente_email_fiscal',
+        'emitente_inscricao_municipal', 'emitente_cnae', 'emitente_iest',
+        'emitente_isuf', 'emitente_ibge_municipio',
         'emitente_logradouro', 'emitente_numero', 'emitente_bairro',
         'emitente_complemento', 'emitente_municipio', 'emitente_uf', 'emitente_cep',
-        'destinataria_cnpj', 'destinataria_ie', 'destinataria_crt',
+        'destinataria_razao_social', 'destinataria_nome_fantasia',
+        'destinataria_cnpj', 'destinataria_ie', 'destinataria_ind_ie_dest',
+        'destinataria_crt', 'destinataria_telefone', 'destinataria_email_fiscal',
+        'destinataria_inscricao_municipal', 'destinataria_cnae',
+        'destinataria_iest', 'destinataria_isuf',
         'destinataria_ibge_municipio', 'destinataria_logradouro',
         'destinataria_numero', 'destinataria_bairro', 'destinataria_complemento',
         'destinataria_municipio', 'destinataria_uf', 'destinataria_cep',
@@ -263,6 +294,28 @@ class NfeDocumento(models.Model):
             'view_mode': 'form',
             'target': 'current',
         }
+
+    def nfe_atualizar_cadastro(self):
+        """Botão **Atualizar cadastro**: recaptura a identificação e os
+        endereços do emitente e da destinatária a partir das abas NF-e.
+
+        A ação é EXPLÍCITA (spec, seção 4 "Transição"): mudanças de cadastro
+        nunca atualizam a nota sozinhas. Preserva itens, quantidades e
+        custos — a origem continua sendo responsabilidade de **Atualizar da
+        transferência** (DEC-009). Devolve a nota a Rascunho.
+        """
+        self.ensure_one()
+        if not self.env.su and not self.env.user.has_group(GRUPO_RESPONSAVEL_FISCAL):
+            raise AccessError(
+                _("Apenas o Responsável fiscal pode atualizar os dados cadastrais da NF-e.")
+            )
+        config = self._nfe_config_da_empresa(self.company_id)
+        vals = self._nfe_vals_emitente(self.picking_id, config)
+        vals.update(self._nfe_vals_destinataria(self.picking_id))
+        vals['filial_id'] = self.picking_id.x_nfe_filial_id.id
+        vals.update({'state': 'rascunho', 'pendencias': False})
+        self.sudo().write(vals)
+        return self._nfe_acao_reabrir()
 
     # ── Emissão (ticket 09): simulação, sem transmissão ──────────────────────
     NFE_SIMULACAO_TAG = 'meu_modulo_fiscal.nfe_simulacao'
@@ -589,44 +642,47 @@ class NfeDocumento(models.Model):
             [('company_id', '=', empresa.id)], limit=1
         )
 
+    # Campos de identificação/endereço copiados da aba NF-e para o snapshot.
+    CAMPOS_SNAPSHOT_EMPRESA = (
+        'razao_social', 'nome_fantasia', 'cnpj', 'ie', 'ind_ie_dest', 'crt',
+        'telefone', 'email_fiscal', 'inscricao_municipal', 'cnae', 'iest', 'isuf',
+        'ibge_municipio', 'logradouro', 'numero', 'complemento', 'bairro',
+        'municipio', 'uf', 'cep',
+    )
+
+    @api.model
+    def _nfe_vals_snapshot_empresa(self, prefixo, config):
+        """Snapshot de identificação/endereço de uma empresa.
+
+        Fonte única: a configuração NF-e da empresa (aba NF-e). Campo ausente
+        fica ausente — nunca um valor fictício (spec 6.1).
+        """
+        return {
+            '%s_%s' % (prefixo, campo): config[campo]
+            for campo in self.CAMPOS_SNAPSHOT_EMPRESA
+        }
+
     @api.model
     def _nfe_vals_emitente(self, picking, config):
-        empresa = picking.company_id
-        return {
-            'emitente_cnpj': empresa.x_cnpj,
-            'emitente_ie': empresa.x_ie,
-            'emitente_crt': config.crt,
-            'emitente_ibge_municipio': config.ibge_municipio,
-            'emitente_logradouro': config.logradouro,
-            'emitente_numero': config.numero,
-            'emitente_bairro': config.bairro,
-            'emitente_complemento': config.complemento,
-            'emitente_municipio': config.municipio,
-            'emitente_uf': config.uf,
-            'emitente_cep': config.cep,
+        """Snapshot do emitente + parâmetros de emissão.
+
+        Ambiente e série vêm SEMPRE da remetente: a filial não determina
+        ambiente/série da nota (spec 6.1).
+        """
+        vals = self._nfe_vals_snapshot_empresa('emitente', config)
+        vals.update({
             'ambiente': config.ambiente,
             'serie': config.serie,
             'natureza_operacao': config.natureza_operacao,
             'finalidade': config.finalidade,
-        }
+        })
+        return vals
 
     @api.model
     def _nfe_vals_destinataria(self, picking):
         empresa = picking.x_nfe_filial_id
         config = self._nfe_config_da_empresa(empresa)
-        return {
-            'destinataria_cnpj': empresa.x_cnpj,
-            'destinataria_ie': empresa.x_ie,
-            'destinataria_crt': config.crt,
-            'destinataria_ibge_municipio': config.ibge_municipio,
-            'destinataria_logradouro': config.logradouro,
-            'destinataria_numero': config.numero,
-            'destinataria_bairro': config.bairro,
-            'destinataria_complemento': config.complemento,
-            'destinataria_municipio': config.municipio,
-            'destinataria_uf': config.uf,
-            'destinataria_cep': config.cep,
-        }
+        return self._nfe_vals_snapshot_empresa('destinataria', config)
 
     @api.model
     def _nfe_linha_vals(self, move, config=None):
