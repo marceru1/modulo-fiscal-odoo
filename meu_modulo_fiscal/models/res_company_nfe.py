@@ -18,9 +18,11 @@ from odoo import api, fields, models
 from .nfe_config import (
     AMBIENTE_SELECTION,
     CRT_SELECTION,
+    FINALIDADE_SELECTION,
     IND_IE_DEST_SELECTION,
     UF_IBGE_SELECTION,
 )
+from .campos_fiscais import CST_PIS_COFINS, ICMS_CST_CSOSN_SELECTION, ORIGEM_SELECTION
 
 GRUPO_RESPONSAVEL_FISCAL = 'meu_modulo_fiscal.group_nfe_responsavel_fiscal'
 GRUPO_SISTEMA = 'base.group_system'
@@ -49,6 +51,14 @@ CAMPOS_ABA_NFE = {
     'x_nfe_cep': 'cep',
     'x_nfe_ambiente': 'ambiente',
     'x_nfe_serie': 'serie',
+    'x_nfe_natureza_operacao': 'natureza_operacao',
+    'x_nfe_finalidade': 'finalidade',
+    'x_nfe_cfop': 'cfop',
+    'x_nfe_icms_cst_csosn': 'icms_cst_csosn',
+    'x_nfe_origem': 'origem',
+    'x_nfe_pis_cst': 'pis_cst',
+    'x_nfe_cofins_cst': 'cofins_cst',
+    'x_nfe_conferida': 'conferida',
 }
 
 
@@ -117,6 +127,33 @@ class ResCompany(models.Model):
     )
     x_nfe_serie = fields.Integer(
         string="Série pretendida", compute='_compute_aba_nfe', readonly=False,
+    )
+
+    # ── Operação de transferência ────────────────────────────────────────────
+    x_nfe_natureza_operacao = fields.Char(
+        string="Natureza da operação", compute='_compute_aba_nfe', readonly=False,
+    )
+    x_nfe_finalidade = fields.Selection(
+        FINALIDADE_SELECTION, string="Finalidade",
+        compute='_compute_aba_nfe', readonly=False,
+    )
+    x_nfe_cfop = fields.Char(string="CFOP", compute='_compute_aba_nfe', readonly=False)
+    x_nfe_icms_cst_csosn = fields.Selection(
+        ICMS_CST_CSOSN_SELECTION, string="ICMS (CST/CSOSN)",
+        compute='_compute_aba_nfe', readonly=False,
+    )
+    x_nfe_origem = fields.Selection(
+        ORIGEM_SELECTION, string="Origem da mercadoria",
+        compute='_compute_aba_nfe', readonly=False,
+    )
+    x_nfe_pis_cst = fields.Selection(
+        CST_PIS_COFINS, string="CST PIS", compute='_compute_aba_nfe', readonly=False,
+    )
+    x_nfe_cofins_cst = fields.Selection(
+        CST_PIS_COFINS, string="CST COFINS", compute='_compute_aba_nfe', readonly=False,
+    )
+    x_nfe_conferida = fields.Boolean(
+        string="Conferida", compute='_compute_aba_nfe', readonly=False,
     )
 
     # ── Leitura: a fonte é a configuração NF-e da empresa ────────────────────

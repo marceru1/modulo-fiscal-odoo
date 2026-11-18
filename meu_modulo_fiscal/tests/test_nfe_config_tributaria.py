@@ -83,6 +83,36 @@ class TestNfeConfigTributaria(TransactionCase):
 
         self.assertTrue(config.conferida)
 
+    # ── Mesma operação pela aba NF-e da empresa (amenda 18/11) ──────────────
+    def test_aba_nfe_edita_a_operacao_e_mantem_a_conferencia(self):
+        empresa = self.env.company
+        empresa.write({'x_nfe_natureza_operacao': 'Transferência para filial'})
+        config = self.env['nfe.config'].search([('company_id', '=', empresa.id)])
+        empresa.write({'x_nfe_conferida': True})
+        self.assertTrue(config.conferida)
+
+        # Editar tributário pela ABA desmarca, igual ao atalho.
+        empresa.write({'x_nfe_cfop': '5151'})
+        self.assertEqual(config.cfop, '5151')
+        self.assertFalse(config.conferida)
+
+        # Marcar "Conferida" no MESMO save dos campos novos vence (o write da
+        # aba agrupa tudo num único write do nfe.config).
+        empresa.write({'x_nfe_cfop': '5152', 'x_nfe_conferida': True})
+        self.assertEqual(config.cfop, '5152')
+        self.assertTrue(config.conferida)
+
+    def test_aba_nfe_nao_cria_segundo_cadastro(self):
+        empresa = self.env.company
+        empresa.write({'x_nfe_cfop': '5151'})
+        empresa.write({'x_nfe_icms_cst_csosn': '00'})
+
+        configs = self.env['nfe.config'].search([('company_id', '=', empresa.id)])
+
+        self.assertEqual(len(configs), 1, "fonte única: uma configuração por empresa")
+        self.assertEqual(configs.cfop, '5151')
+        self.assertEqual(configs.icms_cst_csosn, '00')
+
     # ── CFOP ─────────────────────────────────────────────────────────────────
     def test_cfop_e_unico_da_operacao_estadual(self):
         """DEC-008: a operação é só estadual; não existe CFOP interestadual."""

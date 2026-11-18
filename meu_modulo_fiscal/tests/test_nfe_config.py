@@ -238,7 +238,7 @@ class TestNfeConfig(TransactionCase):
         self.assertIn('name="fiscal_nfe"', arch)
         for campo in ('x_nfe_razao_social', 'x_nfe_cnpj', 'x_nfe_ie',
                       'x_nfe_ind_ie_dest', 'x_nfe_crt', 'x_nfe_bairro',
-                      'x_nfe_ibge_municipio', 'x_nfe_cep'):
+                      'x_nfe_ibge_municipio', 'x_nfe_cep', 'x_nfe_conferida'):
             self.assertIn('name="%s"' % campo, arch, "campo %s na aba" % campo)
 
         arch_nfce = self.env.ref(
