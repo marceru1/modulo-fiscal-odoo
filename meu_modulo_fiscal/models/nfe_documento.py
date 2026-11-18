@@ -349,6 +349,11 @@ class NfeDocumento(models.Model):
         Hoje devolve o JSON preliminar; não faz HTTP. O contrato definitivo
         pode exigir novos campos — este JSON não é prova de completude
         fiscal (spec, decisão 6).
+
+        Os blocos Emitente/Destinatária são lidos do SNAPSHOT da nota
+        (spec 6.1): nada de reler cadastros a cada Emitir, e nenhum dado
+        técnico do emissor (certificado, senha, CSC, CSRT, tokens) entra
+        aqui.
         """
         self.ensure_one()
         return {
@@ -403,24 +408,36 @@ class NfeDocumento(models.Model):
             'observacoes': self.informacoes_adicionais,
         }
 
+    # Campos de identificação levados ao JSON, por prefixo do snapshot.
+    CAMPOS_JSON_IDENTIFICACAO = (
+        'razao_social', 'nome_fantasia', 'cnpj', 'ie', 'ind_ie_dest', 'crt',
+        'telefone', 'email_fiscal', 'inscricao_municipal', 'cnae', 'iest', 'isuf',
+    )
+    CAMPOS_JSON_ENDERECO = (
+        'ibge_municipio', 'logradouro', 'numero', 'complemento', 'bairro',
+        'municipio', 'uf', 'cep',
+    )
+
     def _nfe_json_empresa(self, prefixo, nome, empresa_id):
-        return {
+        """Bloco Emitente/Destinatária montado a partir do snapshot.
+
+        Campo não preenchido sai como ``None`` (nunca valor fictício).
+        """
+        def do_snapshot(campo):
+            return self['%s_%s' % (prefixo, campo)] or None
+
+        dados = {
             'empresa_id': empresa_id,
-            'nome': nome,
-            'cnpj': self['%s_cnpj' % prefixo],
-            'ie': self['%s_ie' % prefixo],
-            'crt': self['%s_crt' % prefixo],
-            'ibge_municipio': self['%s_ibge_municipio' % prefixo],
+            'nome': nome or None,
             'endereco': {
-                'logradouro': self['%s_logradouro' % prefixo],
-                'numero': self['%s_numero' % prefixo],
-                'bairro': self['%s_bairro' % prefixo],
-                'complemento': self['%s_complemento' % prefixo],
-                'municipio': self['%s_municipio' % prefixo],
-                'uf': self['%s_uf' % prefixo],
-                'cep': self['%s_cep' % prefixo],
+                campo: do_snapshot(campo) for campo in self.CAMPOS_JSON_ENDERECO
             },
         }
+        dados['endereco']['pais'] = 'Brasil'
+        dados['endereco']['pais_codigo'] = '1058'
+        for campo in self.CAMPOS_JSON_IDENTIFICACAO:
+            dados[campo] = do_snapshot(campo)
+        return dados
 
     def _nfe_pendencias(self):
         """Lista de pendências por campo e por item (texto, uma por linha)."""

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Emitir: simulação com JSON, sem transmissão (ticket 09)."""
 
+import json
 from unittest.mock import patch
 
 from odoo.exceptions import UserError
@@ -102,6 +103,71 @@ class TestNfeEmissao(NfeTransferMixin, TransactionCase):
         self.assertEqual(item['custo_unitario'], linha.custo_unitario)
         self.assertEqual(item['total'], linha.total_linha)
         self.assertEqual(carga['totais']['total_produtos'], nota.total_produtos)
+
+    # ── Critérios 13/18: dados cadastrais reais do snapshot ─────────────────
+    def test_json_traz_identificacao_e_endereco_das_duas_empresas(self):
+        nota = self._nota_validada()
+
+        carga = nota.nfe_emitir()['params']['json']
+        emitente = carga['emitente']
+        destinataria = carga['destinataria']
+
+        # Emitente: identificação + endereço estruturado (conteúdo, não só chave).
+        self.assertEqual(emitente['razao_social'], nota.emitente_razao_social)
+        self.assertEqual(emitente['cnpj'], '26343314000180')
+        self.assertEqual(emitente['ie'], '053917464')
+        self.assertEqual(emitente['crt'], '1')
+        self.assertEqual(emitente['endereco']['logradouro'], 'Av. 7 de Setembro')
+        self.assertEqual(emitente['endereco']['numero'], '767')
+        self.assertEqual(emitente['endereco']['bairro'], 'Centro')
+        self.assertEqual(emitente['endereco']['municipio'], 'Itacoatiara')
+        self.assertEqual(emitente['endereco']['ibge_municipio'], '1302702')
+        self.assertEqual(emitente['endereco']['uf'], '13')
+        self.assertEqual(emitente['endereco']['cep'], '69100000')
+        self.assertEqual(emitente['endereco']['pais'], 'Brasil')
+        self.assertEqual(emitente['endereco']['pais_codigo'], '1058')
+
+        # Destinatária: identificação + situação perante o ICMS.
+        self.assertEqual(destinataria['razao_social'], nota.destinataria_razao_social)
+        self.assertEqual(destinataria['cnpj'], '11222333000144')
+        self.assertEqual(destinataria['ind_ie_dest'], '1')
+        self.assertEqual(destinataria['ie'], '999888777')
+        self.assertEqual(destinataria['endereco']['bairro'], 'Centro')
+        self.assertEqual(destinataria['endereco']['ibge_municipio'], '1302702')
+
+    def test_json_nao_tem_dados_tecnicos_do_emissor(self):
+        nota = self._nota_validada()
+
+        texto = json.dumps(nota.nfe_emitir()['params']['json'], ensure_ascii=False).lower()
+
+        for proibido in ('senha', 'certificado', 'csc', 'csrt', 'token',
+                         'chave_privada', 'pfx'):
+            self.assertNotIn(proibido, texto, "JSON não pode conter %r" % proibido)
+
+    def test_json_usa_o_snapshot_e_nao_rele_o_cadastro(self):
+        nota = self._nota_validada()
+        razao_social = nota.emitente_razao_social
+        config = self.env['nfe.config'].search(
+            [('company_id', '=', self.env.company.id)]
+        )
+        config.write({'razao_social': 'OUTRA RAZÃO', 'logradouro': 'Outra rua'})
+
+        carga = nota.nfe_emitir()['params']['json']
+
+        self.assertEqual(carga['emitente']['razao_social'], razao_social)
+        self.assertEqual(carga['emitente']['endereco']['logradouro'], 'Av. 7 de Setembro')
+
+    def test_ambiente_e_serie_vem_da_remetente(self):
+        nota = self._nota_validada()
+        config_filial = self.env['nfe.config'].search(
+            [('company_id', '=', self.filial.id)]
+        )
+        config_filial.write({'ambiente': 'producao', 'serie': 9})
+
+        carga = nota.nfe_emitir()['params']['json']
+
+        self.assertEqual(carga['ambiente'], 'homologacao')
+        self.assertEqual(carga['serie'], 5)
 
     # ── Critério 9: sem efeitos colaterais ───────────────────────────────────
     def test_emitir_nao_altera_estoque_nem_financeiro(self):

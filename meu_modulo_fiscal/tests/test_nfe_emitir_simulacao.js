@@ -122,4 +122,21 @@ assert.ok(
     "NUNCA no bundle do POS"
 );
 
-console.log("OK test_nfe_emitir_simulacao.js — 7 blocos de contrato verificados");
+// ── 8. JSON sai do SNAPSHOT (spec 6.1, critérios 13/18) ───────────────────
+// _nfe_preparar_envio não pode reler os cadastros a cada Emitir: os blocos
+// Emitente/Destinatária são montados por _nfe_json_empresa a partir dos
+// campos do próprio documento.
+const inicioEnvio = modelo.indexOf("def _nfe_preparar_envio");
+const inicioJson = modelo.indexOf("def _nfe_json_empresa");
+assert.ok(inicioEnvio !== -1 && inicioJson > inicioEnvio, "métodos localizados");
+const corpoEnvio = modelo.slice(inicioEnvio, inicioJson);
+assert.ok(
+    corpoEnvio.includes("_nfe_json_empresa"),
+    "Emitir monta os blocos a partir do snapshot (_nfe_json_empresa)"
+);
+assert.ok(
+    !corpoEnvio.includes("_nfe_config_da_empresa"),
+    "Emitir NÃO relê a configuração/cadastro a cada clique"
+);
+
+console.log("OK test_nfe_emitir_simulacao.js — 8 blocos de contrato verificados");
