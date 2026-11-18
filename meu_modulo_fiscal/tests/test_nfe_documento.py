@@ -194,6 +194,24 @@ class TestNfeDocumento(NfeTransferMixin, TransactionCase):
 
         self.assertEqual(nota.state, 'validada')
 
+    # ── Stat button (ticket 11 do converge) ─────────────────────────────────
+    def test_stat_button_abre_a_mesma_nota(self):
+        picking = self._criar_transferencia()
+        nota = self.env['nfe.documento']._nfe_obter_ou_criar(picking)
+        picking.invalidate_recordset()
+
+        acao = picking.action_nfe_abrir_documento()
+
+        self.assertEqual(acao['res_model'], 'nfe.documento')
+        self.assertEqual(acao['res_id'], nota.id)
+        self.assertEqual(acao['view_mode'], 'form')
+
+    def test_stat_button_sem_nota_levanta_erro(self):
+        picking = self._criar_transferencia()
+
+        with self.assertRaises(UserError):
+            picking.action_nfe_abrir_documento()
+
     # ── Acesso ───────────────────────────────────────────────────────────────
     def test_usuario_sem_grupo_nfe_nao_prepara(self):
         picking = self._criar_transferencia()

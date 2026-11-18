@@ -551,11 +551,23 @@ class NfeDocumento(models.Model):
         self.ensure_one()
         if not self.picking_id:
             return []
+        divergencias = []
+        # Filial destinatária alterada na origem (ticket 11 do converge): a
+        # comparação por linha não a pega, e a nota manteria a destinatária
+        # antiga sem aviso.
+        if self.filial_id != self.picking_id.x_nfe_filial_id:
+            divergencias.append(
+                "%s: filial destinatária alterada na transferência (%s → %s)."
+                % (
+                    self.picking_id.name,
+                    self.filial_id.name or "sem filial",
+                    self.picking_id.x_nfe_filial_id.name or "sem filial",
+                )
+            )
         moves = self.picking_id._nfe_moves_realizados()
         por_move = {
             linha.move_id.id: linha for linha in self.linha_ids if linha.move_id
         }
-        divergencias = []
         for move in moves:
             linha = por_move.pop(move.id, None)
             if not linha:
@@ -586,7 +598,9 @@ class NfeDocumento(models.Model):
 
         Preserva o custo capturado das linhas existentes (o custo só é
         recapturado quando o produto/unidade do movimento mudou). Itens novos
-        capturam o custo vigente da remetente; itens removidos saem.
+        capturam o custo vigente da remetente; itens removidos saem. Quando a
+        **Filial destinatária** mudou, o snapshot dela é recapturado da nova
+        filial (ticket 11 do converge).
 
         Os valores vêm SEMPRE da origem (nunca do usuário) — por isso a
         escrita roda com ``sudo``: não é ajuste fiscal do Responsável.
@@ -623,7 +637,13 @@ class NfeDocumento(models.Model):
             self.env['nfe.documento.linha'].browse(
                 [linha.id for linha in por_move.values()]
             ).sudo().unlink()
-        self.sudo().write({'state': 'rascunho', 'pendencias': False})
+        vals_finais = {'state': 'rascunho', 'pendencias': False}
+        # A destinatária também é origem (Filial destinatária do picking):
+        # quando ela muda, o snapshot dela é recapturado aqui.
+        if self.filial_id != self.picking_id.x_nfe_filial_id:
+            vals_finais.update(self._nfe_vals_destinataria(self.picking_id))
+            vals_finais['filial_id'] = self.picking_id.x_nfe_filial_id.id
+        self.sudo().write(vals_finais)
         return self._nfe_acao_reabrir()
 
     # ── Referência ───────────────────────────────────────────────────────────

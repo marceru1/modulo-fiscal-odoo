@@ -67,6 +67,43 @@ class TestNfeDivergencia(NfeTransferMixin, TransactionCase):
         self.assertTrue(nota.divergente)
         self.assertIn("removido", nota.divergencia_detalhe)
 
+    def test_filial_destinataria_alterada_gera_divergencia(self):
+        """Ticket 11 do converge: a filial é origem fiscal da nota."""
+        nota = self._nota()
+        nota.nfe_validar()
+        self.assertFalse(nota.divergente)
+        nova_filial = self.env['res.company'].create({'name': 'Outra Filial NF-e'})
+
+        nota.picking_id.x_nfe_filial_id = nova_filial
+
+        self.assertTrue(nota.divergente)
+        self.assertIn("filial destinatária", nota.divergencia_detalhe)
+        with self.assertRaises(UserError):
+            nota.nfe_emitir()
+
+        nota.nfe_validar()
+
+        self.assertEqual(nota.state, 'rascunho')
+        self.assertIn("filial destinatária", nota.pendencias)
+
+    def test_atualizar_da_transferencia_corrige_filial_divergente(self):
+        nota = self._nota()
+        nota.nfe_validar()
+        nova_filial = self.env['res.company'].create({'name': 'Filial Nova NF-e'})
+        self._nfe_config_completa(nova_filial)
+        nota.picking_id.x_nfe_filial_id = nova_filial
+        quantidade = nota.linha_ids.quantidade
+        custo = nota.linha_ids.custo_unitario
+
+        nota.nfe_atualizar_da_transferencia()
+
+        self.assertFalse(nota.divergente)
+        self.assertEqual(nota.filial_id, nova_filial)
+        self.assertEqual(nota.destinataria_razao_social, 'Razão Social Filial Nova NF-e')
+        self.assertEqual(nota.state, 'rascunho')
+        self.assertEqual(nota.linha_ids.quantidade, quantidade)
+        self.assertEqual(nota.linha_ids.custo_unitario, custo)
+
     def test_atualizar_produto_recaptura_tributacao_completa(self):
         """FIXES ROUND 1: item com produto novo recebe TODA a tributação."""
         nota = self._nota()
