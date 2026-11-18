@@ -360,6 +360,7 @@ class NfeDocumento(models.Model):
             'nota': {
                 'id': self.id,
                 'referencia': self.name,
+                'modelo': '55',
                 'situacao': self.state,
             },
             'origem': {

@@ -127,6 +127,9 @@ class TestNfeEmissao(NfeTransferMixin, TransactionCase):
         self.assertEqual(emitente['endereco']['pais'], 'Brasil')
         self.assertEqual(emitente['endereco']['pais_codigo'], '1058')
 
+        # Identidade do documento: modelo 55 explícito (spec 6.1).
+        self.assertEqual(carga['nota']['modelo'], '55')
+
         # Destinatária: identificação + situação perante o ICMS.
         self.assertEqual(destinataria['razao_social'], nota.destinataria_razao_social)
         self.assertEqual(destinataria['cnpj'], '11222333000144')
