@@ -60,7 +60,7 @@ No tab "Pago" (e somente nele):
 - **DEC-002: Busca por produto com domain server-side + fuzzyLookup client-side**
   Context: produto vive nas linhas (One2many), não no cabeçalho; sem domain server-side a busca só alcançaria o cache já carregado (30 em 30) — insuficiente para "puxar a notinha da semana".
   Decision: field Produto com modelField `lines.product_id.display_name` (ilike server-side dentro da semana) e repr client-side com os display_name das linhas.
-  Consequences: online = semana inteira pesquisável; offline = cache local apenas (igual ao campo Valor hoje); termo de produto reinicia o offset automaticamente pela chave de domínio.
+  Consequences: online = semana inteira pesquisável; offline = cache local apenas (igual ao campo Valor hoje); termo de produto reinicia o offset automaticamente pela chave de domínio. **Escopo do casamento (verificado no core 18.0):** o `display_name` de `product.product` tem search próprio — `product.product._search_display_name` (addons/product/models/product_product.py:552-571) casa `name` (do template) **OU** `default_code` **OU** `barcode`, em ilike. Ele **não** casa o sufixo de atributos da variante: esse sufixo só entra no texto de `display_name` (`_compute_display_name`, l.492-549 → `"[código] nome, atributos"`), que é o texto usado pelo `repr` client-side. Consequência aceita: termo presente no nome/código/barcode casa server-side **e** client-side; termo que exista só no sufixo da variante (ex.: "Azul") casa **apenas no client/offline**, sobre o cache já carregado. O nome cobre o caso de uso ("Coca-Cola", "arroz") e o `fuzzyLookup` local mantém a busca coerente com o que está em tela. Follow-up possível (fora desta spec): domain composto explícito (`name`, `default_code`, `barcode` e/ou atributo) se a busca por variante virar necessidade de operação.
 - **DEC-003: Zero mudança backend/XML**
   Context: `search_paid_order_ids` já recebe o domain pronto; dropdown é gerado do `_getSearchFields`.
   Decision: mudança apenas em `filtro_pedidos.js` + testes (JS e Python).
@@ -69,5 +69,5 @@ No tab "Pago" (e somente nele):
 ## Further Notes
 
 - Risco de regressão: expectativas da janela-do-dia em `tests/test_filtro_pedidos.js` e a guarda `getSelectedOrder`/`onClickOrder` (hoje bloqueia pedido fora de hoje; passará a bloquear pedido fora da semana).
-- O "Produto" casa pelo `display_name` (nome + variante). Código interno/barcode NÃO são casados server-side (o core cai no `name` via `_search_display_name`): se faltar, é follow-up com domain composto `name|default_code|barcode`.
+- **Escopo do casamento por produto (verificado na fonte):** server-side = `name` (do template) **|** `default_code` **|** `barcode` em ilike (`product.product._search_display_name`, addons/product/models/product_product.py:552-571); o sufixo de atributos da variante só casa no client/offline, porque só o `display_name` o carrega. Se a operação precisar buscar por atributo de variante server-side, é follow-up com domain composto.
 - Atalhos de teclado: letras apenas, nunca dígitos — nenhum atalho novo para o campo.
