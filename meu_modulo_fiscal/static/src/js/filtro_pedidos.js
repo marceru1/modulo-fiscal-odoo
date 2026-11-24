@@ -137,10 +137,11 @@ patch(TicketScreen.prototype, {
         // server-side alcança a semana inteira, não só o que está em cache.
         // `display_name` é searchable (BaseModel.search='_search_display_name',
         // que casa pelo name do produto). O repr é o par client-side do
-        // fuzzyLookup, unindo o mesmo texto que o servidor casa.
+        // fuzzyLookup, unindo o mesmo texto que o servidor casa. Defensivo em
+        // `lines` (pedido sem a relação carregada não pode derrubar a busca).
         fields.PRODUTO = {
             repr: (order) =>
-                order.lines
+                (order.lines || [])
                     .map(
                         (line) =>
                             (line.product_id &&

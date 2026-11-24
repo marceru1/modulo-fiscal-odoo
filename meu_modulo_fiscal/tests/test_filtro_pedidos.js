@@ -629,6 +629,31 @@ const FIM_UTC = "2026-11-16 04:00:00";
     console.log("✓ F2: chave do domínio muda só na virada da semana (offset reinicia)");
 }
 
+// F3: semana que atravessa o ano (dezembro → janeiro). A janela é calculada
+//     por `weekday`/dia, não por "semana do ano": 28/12/2026 (segunda) a
+//     03/01/2027 (domingo) é UMA semana.
+{
+    const virada = carregarPatch(DateTime.fromISO("2027-01-01T10:00:00", { zone: "America/Manaus" }));
+    const ctx = makeThis({ patchObj: virada });
+    ctx.__baseOrders = [
+        makeOrder(1, [1], { dateOrder: "2026-12-28 03:59:59" }), // 27/12 23:59 local (dom, semana anterior)
+        makeOrder(2, [1], { dateOrder: "2026-12-28 04:00:00" }), // 28/12 00:00 local (seg, semana atual)
+        makeOrder(3, [1], { dateOrder: "2027-01-04 03:59:59" }), // 03/01 23:59 local (dom, ainda a mesma semana)
+        makeOrder(4, [1], { dateOrder: "2027-01-04 04:00:00" }), // 04/01 00:00 local (seg, semana seguinte)
+    ];
+    const result = virada.getFilteredOrderList.call(ctx);
+    assert.deepStrictEqual(
+        result.map((o) => o.id),
+        [3, 2],
+        "a semana que cruza o ano inclui 28/12 (seg) até 03/01 (dom)"
+    );
+
+    const domain = virada._computeSyncedOrdersDomain.call(ctx);
+    assert.strictEqual(domain[1][2], "2026-12-28 04:00:00", "início da semana ainda em dezembro");
+    assert.strictEqual(domain[2][2], "2027-01-04 04:00:00", "fim da semana já em janeiro");
+    console.log("✓ F3: semana de dezembro→janeiro calculada corretamente");
+}
+
 // ── Grupo G: setup() ──────────────────────────────────────────────────────
 {
     const ctx = makeThis();
@@ -1309,6 +1334,27 @@ function comFetch(ctx) {
             "o offset da listagem sem busca fica preservado na sua própria chave"
         );
         console.log("✓ L7: busca por produto reinicia o offset do seu domínio");
+    }
+
+    // L8: pedido SEM a propriedade `lines` não pode derrubar o fuzzyLookup
+    //     (review fix-list): o repr é defensivo.
+    {
+        const ctx = makeThis({ searchTerm: "coca", fieldName: "PRODUTO" });
+        const fields = ctx.__patch._getSearchFields.call(ctx);
+
+        const semLines = makeOrder(1, [1]);
+        delete semLines.lines;
+        assert.strictEqual(fields.PRODUTO.repr(semLines), "", "repr sem lines = string vazia");
+
+        ctx.__baseOrders = [semLines, makeOrder(2, [1], {
+            lines: [{ product_id: { display_name: "Coca-Cola 2L" } }],
+        })];
+        let lista;
+        assert.doesNotThrow(() => {
+            lista = ctx.__patch.getFilteredOrderList.call(ctx);
+        }, "busca por produto não pode quebrar em pedido sem lines");
+        assert.deepStrictEqual(lista.map((o) => o.id), [2], "o pedido sem lines simplesmente não casa");
+        console.log("✓ L8: repr do PRODUTO tolera pedido sem `lines`");
     }
 
     console.log("\nTodos os testes passaram ✓");
