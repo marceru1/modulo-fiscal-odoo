@@ -1,13 +1,15 @@
 /** @odoo-module */
 
 /**
- * Filtros e janela do dia na lista de pedidos pagos do POS (tab "Pago").
+ * Filtros e janela da semana na lista de pedidos pagos do POS (tab "Pago").
  *
  *   1. Chips de tipo de pagamento, gerados a partir dos métodos da sessão.
- *   2. Search field "Valor" (novo) — o "Data / Hora" reutiliza o field DATE
- *      existente, apenas com label mais explícita.
- *   3. Só vendas do dia corrido local (spec pago-vendas-do-dia, DEC-001/003):
- *      janela injetada no domain do backend E aplicada na lista exibida.
+ *   2. Search fields "Valor" (client-side) e "Produto" (server-side, DEC-002);
+ *      o "Data / Hora" reutiliza o field DATE existente, apenas com label mais
+ *      explícita.
+ *   3. Só vendas da semana corrente local (spec pago-vendas-semana-produto,
+ *      DEC-001; suplanta a janela do dia de pago-vendas-do-dia): janela
+ *      injetada no domain do backend E aplicada na lista exibida.
  *
  * Fonte (Odoo 18.0, verificado em addons/point_of_sale/...):
  *   - ticket_screen.js:601 _getSearchFields() devolve um objeto literal NOVO a
@@ -15,15 +17,18 @@
  *     inserção (o SearchBar monta o dropdown com [...searchFields.keys()]).
  *   - ticket_screen.js:688 o guard `searchField.modelField` já descarta campos
  *     com modelField null do domínio do backend — por isso AMOUNT não gera
- *     query server-side sem precisar de nenhuma alteração aqui.
+ *     query server-side sem precisar de nenhuma alteração aqui. Já PRODUTO
+ *     declara `lines.product_id.display_name` e o core injeta
+ *     `[modelField, "ilike", "%termo%"]` no domain (display_name é
+ *     searchable: models.py:282 → _search_display_name → name ilike).
  *   - ticket_screen.js:378 no branch SYNCED o core devolve a lista fatiada por
  *     página; no tab Pago esse corte é substituído pelo corte incremental.
  *   - ticket_screen.js:613-631 o field DATE converte o termo local para UTC
  *     com `parseDateTime(...).toUTC().toFormat("yyyy-MM-dd HH:mm:ss")` — a
- *     janela do dia usa a mesma conversão (luxon, fuso do browser).
+ *     janela da semana usa a mesma conversão (luxon, fuso do browser).
  *   - ticket_screen.js:1327-1335 (py) o `config_id` só entra no domain quando
- *     o domain recebido é vazio; como a janela do dia nunca é vazia, o filtro
- *     da loja é re-adicionado aqui explicitamente.
+ *     o domain recebido é vazio; como a janela da semana nunca é vazia, o
+ *     filtro da loja é re-adicionado aqui explicitamente.
  *
  * Luxon NÃO é um módulo do Odoo: o core usa o global (`const { DateTime } =
  * luxon;` em web/core/l10n/dates.js:6). Um `import ... from "luxon"` deixaria
@@ -79,15 +84,19 @@ patch(TicketScreen.prototype, {
         onPatched(() => this._pagoPreencherLista());
     },
 
-    // ── Janela do dia (DEC-001) ──────────────────────────────────────────
+    // ── Janela da semana (DEC-001) ───────────────────────────────────────
     /**
-     * Início do dia local e início do dia seguinte (janela half-open).
-     * Recalculado a cada chamada: a virada da meia-noite entra no próximo
+     * Segunda 00:00 local até a segunda seguinte (janela half-open, seg→dom).
+     * `weekday` do luxon é ISO (1=segunda … 7=domingo), então `weekday - 1`
+     * dias atrás é sempre a segunda desta semana. NÃO usar
+     * `startOf("week")`: ele depende do locale (en-US começa no domingo).
+     * Recalculado a cada chamada: a virada da semana entra no próximo
      * render/fetch sem timer dedicado.
      */
-    _pagoJanelaDoDia() {
-        const inicio = DateTime.now().startOf("day");
-        return { inicio, fim: inicio.plus({ days: 1 }) };
+    _pagoJanelaDaSemana() {
+        const hoje = DateTime.now().startOf("day");
+        const inicio = hoje.minus({ days: hoje.weekday - 1 });
+        return { inicio, fim: inicio.plus({ days: 7 }) };
     },
 
     /** Formata um DateTime no mesmo padrão UTC que o field DATE usa. */
@@ -96,11 +105,11 @@ patch(TicketScreen.prototype, {
     },
 
     /**
-     * date_order (UTC) dentro do dia local vigente?
+     * date_order (UTC) dentro da semana local vigente?
      * Recebe a janela pronta quando o chamador já a calculou (evita criar um
      * DateTime por pedido num filtro O(n) a cada render).
      */
-    _pagoDentroDoDia(order, janela = this._pagoJanelaDoDia()) {
+    _pagoDentroDaSemana(order, janela = this._pagoJanelaDaSemana()) {
         const dt = parseUTCString(order.date_order);
         return dt.isValid && dt >= janela.inicio && dt < janela.fim;
     },
@@ -122,19 +131,43 @@ patch(TicketScreen.prototype, {
             modelField: null,
         };
 
+        // Busca por produto (DEC-002): o produto vive nas linhas do pedido.
+        // `modelField` faz o core (ticket_screen.js:688-692) injetar
+        // `[modelField, "ilike", "%termo%"]` no domain do fetch — a busca
+        // server-side alcança a semana inteira, não só o que está em cache.
+        // `display_name` é searchable (BaseModel.search='_search_display_name',
+        // que casa pelo name do produto). O repr é o par client-side do
+        // fuzzyLookup, unindo o mesmo texto que o servidor casa.
+        fields.PRODUTO = {
+            repr: (order) =>
+                order.lines
+                    .map(
+                        (line) =>
+                            (line.product_id &&
+                                (line.product_id.display_name || line.product_id.name)) ||
+                            ""
+                    )
+                    .filter(Boolean)
+                    .join(" "),
+            displayName: _t("Produto"),
+            modelField: "lines.product_id.display_name",
+        };
+
         return fields;
     },
 
     /**
-     * Domain do fetch de pedidos pagos: o do core (busca) + a janela do dia.
+     * Domain do fetch de pedidos pagos: o do core (busca) + a janela da semana.
      *
      * Vale para listagem E busca (DEC-003): qualquer campo do SearchBar que
      * gere query server-side continua AND-ado com a janela, então nenhum
-     * campo encontra pedido de outro dia. Campo puramente client-side
-     * (AMOUNT) devolve domain [] no super e recebe só a janela.
+     * campo encontra pedido de outra semana. Campo puramente client-side
+     * (AMOUNT) devolve domain [] no super e recebe só a janela; PRODUTO gera
+     * o ilike em `lines.product_id.display_name` e também fica restrito.
      *
      * A chave usada pelo core para o offset (JSON.stringify(domain)) muda
-     * quando o dia vira — de graça, o offset reinicia (DEC-001).
+     * quando a semana vira (ou quando o termo de produto muda) — de graça, o
+     * offset reinicia (DEC-001).
      */
     _computeSyncedOrdersDomain() {
         let domain = super._computeSyncedOrdersDomain(...arguments);
@@ -151,7 +184,7 @@ patch(TicketScreen.prototype, {
             domain = [];
         }
 
-        const { inicio, fim } = this._pagoJanelaDoDia();
+        const { inicio, fim } = this._pagoJanelaDaSemana();
         return [
             // O core só filtra a loja quando o domain recebido é vazio
             // (pos_order.py:1330-1334). Como abaixo a janela nunca é vazia,
@@ -192,7 +225,7 @@ patch(TicketScreen.prototype, {
     },
 
     /**
-     * Lista do tab "Pago": pedidos do dia, busca, ordenação, chips e o corte
+     * Lista do tab "Pago": pedidos da semana, busca, ordenação, chips e o corte
      * incremental. Repete a composição do branch SYNCED do core
      * (ticket_screen.js:347-349, 369-382) porque o slice de página sai daqui.
      */
@@ -203,10 +236,10 @@ patch(TicketScreen.prototype, {
 
         // Complemento client-side do DEC-001: o domain já restringe o fetch,
         // mas o cache local guarda pedidos de sessões passadas e a sessão pode
-        // atravessar a meia-noite — a lista exibida também é cortada. A janela
-        // é calculada UMA vez: o corte é O(n) sobre o cache.
-        const janela = this._pagoJanelaDoDia();
-        orders = orders.filter((order) => this._pagoDentroDoDia(order, janela));
+        // atravessar a virada da semana — a lista exibida também é cortada. A
+        // janela é calculada UMA vez: o corte é O(n) sobre o cache.
+        const janela = this._pagoJanelaDaSemana();
+        orders = orders.filter((order) => this._pagoDentroDaSemana(order, janela));
 
         // Busca: mesma semântica do core (fuzzyLookup sobre o repr do campo).
         const { searchTerm, fieldName } = this.state.search;
@@ -235,22 +268,21 @@ patch(TicketScreen.prototype, {
     },
 
     /**
-     * Pedido de outro dia não pode ser reimpresso/estornado pelo PDV (user
-     * story 6): mesmo que tenha ficado selecionado na virada da meia-noite ou
-     * tenha saído da lista por um chip, ele deixa de ser "o pedido selecionado"
-     * no tab Pago.
+     * Pedido de outra semana não pode ser reimpresso/estornado pelo PDV: mesmo
+     * que tenha ficado selecionado na virada da semana ou tenha saído da lista
+     * por um chip, ele deixa de ser "o pedido selecionado" no tab Pago.
      */
     getSelectedOrder() {
         const order = super.getSelectedOrder(...arguments);
-        if (order && this.state.filter === "SYNCED" && !this._pagoDentroDoDia(order)) {
+        if (order && this.state.filter === "SYNCED" && !this._pagoDentroDaSemana(order)) {
             return null;
         }
         return order;
     },
 
     /**
-     * Clique em pedido de outro dia (linha que sobrou de ontem na virada, antes
-     * do próximo render) não seleciona. Sem esta guarda o core quebraria:
+     * Clique em pedido de outra semana (linha que sobrou do cache, antes do
+     * próximo render) não seleciona. Sem esta guarda o core quebraria:
      * `onClickOrder` chama `getSelectedOrder().get_orderlines()`
      * (ticket_screen.js:136) e o override de `getSelectedOrder` devolve null.
      */
@@ -258,7 +290,7 @@ patch(TicketScreen.prototype, {
         if (
             this.state.filter === "SYNCED" &&
             clickedOrder &&
-            !this._pagoDentroDoDia(clickedOrder)
+            !this._pagoDentroDaSemana(clickedOrder)
         ) {
             return;
         }
@@ -301,7 +333,7 @@ patch(TicketScreen.prototype, {
      * Trocar a ordem não mistura janelas: o offset do domínio corrente é
      * zerado e a lista visível recomeça no primeiro bloco; o fetch seguinte
      * já pede ao servidor a ordem nova, então em "Mais antigas" o offset
-     * pagina a partir do início do dia.
+     * pagina a partir do início da semana.
      */
     async setPagoOrdenacao(asc) {
         const ascendente = Boolean(asc);
@@ -372,7 +404,7 @@ patch(TicketScreen.prototype, {
     /**
      * Completa a lista quando ela não é alta o bastante para rolar (filtro ou
      * chips esconderam as linhas carregadas): sem rolagem não há evento de
-     * scroll, e o operador nunca alcançaria o resto do dia. Para quando a
+     * scroll, e o operador nunca alcançaria o resto da semana. Para quando a
      * página visível cobre o total do domínio ou quando há rolagem.
      */
     _pagoPreencherLista() {

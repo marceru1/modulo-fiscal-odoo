@@ -4,6 +4,9 @@
  *   - filtro-pedidos-pagos-pos: chips de tipo de pagamento, search field
  *     "Valor" e label "Data / Hora".
  *   - pago-vendas-do-dia: janela do dia no domain/busca (DEC-001/DEC-003).
+ *   - pago-vendas-semana-produto: janela da SEMANA corrente (seg→dom, luxon
+ *     `weekday` ISO) no domain/lista/seleção e search field "Produto"
+ *     (DEC-001/DEC-002).
  *
  * O Odoo não roda localmente, então este teste:
  *   1. Lê static/src/js/filtro_pedidos.js e extrai o objeto literal passado a
@@ -214,7 +217,18 @@ const formatCurrency = (v) => "R$ " + v.toFixed(2).replace(".", ",");
 // 13/11/2026, 10:00 em Manaus (UTC-4) — o "agora" default dos testes.
 const AGORA = DateTime.fromISO("2026-11-13T10:00:00", { zone: "America/Manaus" });
 
-function makeOrder(id, methodIds, { total = 10, dateOrder = "2026-11-13 14:30:00", name = "POS/0001" } = {}) {
+function makeOrder(
+    id,
+    methodIds,
+    {
+        total = 10,
+        dateOrder = "2026-11-13 14:30:00",
+        name = "POS/0001",
+        // Uma linha com produto é o shape real de pos.order no POS; testes
+        // específicos do campo Produto passam `lines` próprio.
+        lines = [{ product_id: { display_name: "Produto Padrão", name: "Produto Padrão" } }],
+    } = {}
+) {
     return {
         id,
         name,
@@ -226,6 +240,7 @@ function makeOrder(id, methodIds, { total = 10, dateOrder = "2026-11-13 14:30:00
         payment_ids: methodIds.map((mid) => ({ payment_method_id: { id: mid, name: "PM" + mid } })),
         get_total_with_tax: () => total,
         date_order: dateOrder,
+        lines,
     };
 }
 
@@ -284,9 +299,9 @@ function makeThis({ activeIds = [], filter = "SYNCED", searchTerm = "", fieldNam
     return ctx;
 }
 
-// Janela do dia 13/11/2026 em Manaus → UTC.
-const INICIO_UTC = "2026-11-13 04:00:00";
-const FIM_UTC = "2026-11-14 04:00:00";
+// Janela da SEMANA de 13/11/2026 em Manaus (sexta; segunda = 09/11) → UTC.
+const INICIO_UTC = "2026-11-09 04:00:00";
+const FIM_UTC = "2026-11-16 04:00:00";
 
 // ── Grupo A: _getSearchFields() ───────────────────────────────────────────
 
@@ -332,13 +347,18 @@ const FIM_UTC = "2026-11-14 04:00:00";
     console.log("✓ A4: campos da base preservados");
 }
 
-// A5: AMOUNT entra por último — o SearchBar usa a ordem de inserção
+// A5: AMOUNT entra depois dos campos do core; PRODUTO fecha o dropdown — o
+//     SearchBar usa a ordem de inserção
 {
     const ctx = makeThis();
     const fields = ctx.__patch._getSearchFields.call(ctx);
     const keys = Object.keys(fields);
-    assert.strictEqual(keys[keys.length - 1], "AMOUNT", "AMOUNT deve ser a última chave");
-    console.log("✓ A5: AMOUNT é a última chave do dropdown");
+    assert.deepStrictEqual(
+        keys.slice(-2),
+        ["AMOUNT", "PRODUTO"],
+        "AMOUNT e depois PRODUTO devem fechar o dropdown"
+    );
+    console.log("✓ A5: AMOUNT/PRODUTO são as últimas chaves do dropdown");
 }
 
 // ── Grupo B: getAvailablePaymentMethods() ─────────────────────────────────
@@ -422,33 +442,54 @@ const FIM_UTC = "2026-11-14 04:00:00";
     console.log("✓ D7: chip é AND com os demais filtros");
 }
 
-// D8: pedido de OUTRO dia que veio do cache (super devolveu) não aparece.
-//     date_order é UTC e o dia é o local (Manaus, UTC-4): 03:00 UTC de 13/11
-//     ainda é 12/11 23:00 no caixa → fora.
+// D8: pedido de OUTRA SEMANA que veio do cache (super devolveu) não aparece.
+//     date_order é UTC e a semana é a local (Manaus, UTC-4): 03:00 UTC de
+//     09/11 ainda é 08/11 23:00 no caixa (domingo da semana passada) → fora;
+//     04:00 UTC de 16/11 é 16/11 00:00 local (segunda da semana seguinte) →
+//     também fora.
 {
     const ctx = makeThis();
     ctx.__baseOrders = [
-        makeOrder(1, [1], { dateOrder: "2026-11-13 03:59:59" }), // 12/11 23:59 local
-        makeOrder(2, [1], { dateOrder: "2026-11-13 04:00:00" }), // 13/11 00:00 local
-        makeOrder(3, [1], { dateOrder: "2026-11-14 03:59:59" }), // 13/11 23:59 local
-        makeOrder(4, [1], { dateOrder: "2026-11-14 04:00:00" }), // 14/11 00:00 local
+        makeOrder(1, [1], { dateOrder: "2026-11-09 03:59:59" }), // 08/11 23:59 local (dom, semana passada)
+        makeOrder(2, [1], { dateOrder: "2026-11-09 04:00:00" }), // 09/11 00:00 local (seg, semana atual)
+        makeOrder(3, [1], { dateOrder: "2026-11-16 03:59:59" }), // 15/11 23:59 local (dom, semana atual)
+        makeOrder(4, [1], { dateOrder: "2026-11-16 04:00:00" }), // 16/11 00:00 local (seg, semana seguinte)
     ];
     const result = ctx.__patch.getFilteredOrderList.call(ctx);
-    // desc: a venda mais recente do dia (id 3) primeiro.
-    assert.deepStrictEqual(result.map((o) => o.id), [3, 2], "só o dia corrido local (00:00–23:59) aparece");
-    console.log("✓ D8: lista exibe só vendas do dia local");
+    // desc: a venda mais recente da semana (domingo 23:59) primeiro.
+    assert.deepStrictEqual(result.map((o) => o.id), [3, 2], "só a semana corrente local (seg 00:00–dom 23:59) aparece");
+    console.log("✓ D8: lista exibe só vendas da semana local");
 }
 
-// D9: fora do SYNCED a janela do dia NÃO é aplicada (demais tabs intactos)
+// D8b: compra de segunda da semana corrente é alcançável no sábado — a dor
+//      que a feature resolve (cliente volta dias depois pedindo a notinha).
+{
+    const sabado = carregarPatch(DateTime.fromISO("2026-11-14T09:00:00", { zone: "America/Manaus" }));
+    const ctx = makeThis({ patchObj: sabado });
+    ctx.__baseOrders = [
+        makeOrder(1, [1], { dateOrder: "2026-11-08 14:00:00", name: "POS/0001" }), // domingo, semana passada
+        makeOrder(2, [1], { dateOrder: "2026-11-09 14:00:00", name: "POS/0002" }), // segunda 10:00 local
+        makeOrder(3, [1], { dateOrder: "2026-11-14 13:00:00", name: "POS/0003" }), // sábado 09:00 local
+    ];
+    const result = sabado.getFilteredOrderList.call(ctx);
+    assert.deepStrictEqual(
+        result.map((o) => o.id),
+        [3, 2],
+        "segunda da semana atual aparece junto com o sábado; domingo da semana passada não"
+    );
+    console.log("✓ D8b: venda de segunda continua alcançável no fim da semana");
+}
+
+// D9: fora do SYNCED a janela da semana NÃO é aplicada (demais tabs intactos)
 {
     const ctx = makeThis({ filter: "ACTIVE_ORDERS" });
-    ctx.__baseOrders = [makeOrder(1, [1], { dateOrder: "2026-11-10 14:00:00" })];
+    ctx.__baseOrders = [makeOrder(1, [1], { dateOrder: "2026-11-02 14:00:00" })];
     const result = ctx.__patch.getFilteredOrderList.call(ctx);
     assert.deepStrictEqual(result.map((o) => o.id), [1], "outros tabs mantêm a lista do core");
-    console.log("✓ D9: janela do dia só no tab Pago (SYNCED)");
+    console.log("✓ D9: janela da semana só no tab Pago (SYNCED)");
 }
 
-// ── Grupo E: _computeSyncedOrdersDomain() — janela do dia ──────────────────
+// ── Grupo E: _computeSyncedOrdersDomain() — janela da semana ───────────────
 {
     const ctx = makeThis();
     const domain = ctx.__patch._computeSyncedOrdersDomain.call(ctx);
@@ -459,9 +500,9 @@ const FIM_UTC = "2026-11-14 04:00:00";
             ["date_order", ">=", INICIO_UTC],
             ["date_order", "<", FIM_UTC],
         ],
-        "sem termo de busca: loja + janela do dia em UTC"
+        "sem termo de busca: loja + janela da semana em UTC"
     );
-    console.log("✓ E1: domain sem busca = loja + janela do dia local→UTC");
+    console.log("✓ E1: domain sem busca = loja + janela da semana local→UTC");
 }
 
 // E2: termo SÓ com data no campo DATE é match client-side — o ilike do core
@@ -506,7 +547,7 @@ const FIM_UTC = "2026-11-14 04:00:00";
         ["date_order", ">=", INICIO_UTC],
         ["date_order", "<", FIM_UTC],
     ]);
-    console.log("✓ E3: busca por recibo continua restrita ao dia");
+    console.log("✓ E3: busca por recibo continua restrita à semana");
 }
 
 // E4: busca por VALOR (AMOUNT, modelField null) não gera query — só a janela
@@ -543,7 +584,7 @@ const FIM_UTC = "2026-11-14 04:00:00";
         ["date_order", ">=", INICIO_UTC],
         ["date_order", "<", FIM_UTC],
     ]);
-    console.log("✓ E5: busca por portador continua restrita ao dia");
+    console.log("✓ E5: busca por portador continua restrita à semana");
 }
 
 // E6: fora do SYNCED o domain não ganha janela (chamado só no SYNCED, mas a
@@ -555,34 +596,37 @@ const FIM_UTC = "2026-11-14 04:00:00";
     console.log("✓ E6: janela só no tab Pago");
 }
 
-// ── Grupo F: rollover de meia-noite (DEC-001) ─────────────────────────────
+// ── Grupo F: rollover de semana (DEC-001) ─────────────────────────────────
 {
-    const amanha = DateTime.fromISO("2026-11-14T00:05:00", { zone: "America/Manaus" });
-    const patchAmanha = carregarPatch(amanha);
-    const ctx = makeThis({ patchObj: patchAmanha });
+    // Domingo 15/11 → segunda 16/11: a virada da semana (seg→dom, ISO).
+    const segunda = DateTime.fromISO("2026-11-16T00:05:00", { zone: "America/Manaus" });
+    const patchSegunda = carregarPatch(segunda);
+    const ctx = makeThis({ patchObj: patchSegunda });
     ctx.__baseOrders = [
-        makeOrder(1, [1], { dateOrder: "2026-11-13 14:00:00" }), // ontem
-        makeOrder(2, [1], { dateOrder: "2026-11-14 04:30:00" }), // hoje 00:30 local
+        makeOrder(1, [1], { dateOrder: "2026-11-15 14:00:00" }), // domingo (semana anterior)
+        makeOrder(2, [1], { dateOrder: "2026-11-16 04:30:00" }), // segunda 00:30 local
     ];
-    const result = patchAmanha.getFilteredOrderList.call(ctx);
-    assert.deepStrictEqual(result.map((o) => o.id), [2], "virada do dia: pedidos de ontem somem");
+    const result = patchSegunda.getFilteredOrderList.call(ctx);
+    assert.deepStrictEqual(result.map((o) => o.id), [2], "virada da semana: pedidos da semana anterior somem");
 
-    const domain = patchAmanha._computeSyncedOrdersDomain.call(ctx);
-    assert.strictEqual(domain[1][2], "2026-11-14 04:00:00", "início da janela vira para o dia novo");
-    assert.strictEqual(domain[2][2], "2026-11-15 04:00:00", "fim da janela vira para o dia novo");
-    console.log("✓ F1: rollover recalcula a janela e some com ontem");
+    const domain = patchSegunda._computeSyncedOrdersDomain.call(ctx);
+    assert.strictEqual(domain[1][2], "2026-11-16 04:00:00", "início da janela vira para a segunda nova");
+    assert.strictEqual(domain[2][2], "2026-11-23 04:00:00", "fim da janela vira para a segunda seguinte");
+    console.log("✓ F1: rollover recalcula a janela e some com a semana anterior");
 }
 
-// F2: a chave do domain (offsetByDomain) muda na virada — offset reinicia
+// F2: a chave do domain (offsetByDomain) muda na virada — offset reinicia.
+//     Dentro da mesma semana (sexta→sábado) a janela NÃO muda.
 {
     const hoje = carregarPatch(AGORA);
-    const amanha = carregarPatch(DateTime.fromISO("2026-11-14T00:05:00", { zone: "America/Manaus" }));
-    const ctxHoje = makeThis({ patchObj: hoje });
-    const ctxAmanha = makeThis({ patchObj: amanha });
-    const chaveHoje = JSON.stringify(hoje._computeSyncedOrdersDomain.call(ctxHoje));
-    const chaveAmanha = JSON.stringify(amanha._computeSyncedOrdersDomain.call(ctxAmanha));
-    assert.notStrictEqual(chaveHoje, chaveAmanha, "a chave do domínio precisa mudar na virada do dia");
-    console.log("✓ F2: chave do domínio muda na virada (offset reinicia)");
+    const sabado = carregarPatch(DateTime.fromISO("2026-11-14T00:05:00", { zone: "America/Manaus" }));
+    const segunda = carregarPatch(DateTime.fromISO("2026-11-16T00:05:00", { zone: "America/Manaus" }));
+    const chaveHoje = JSON.stringify(hoje._computeSyncedOrdersDomain.call(makeThis({ patchObj: hoje })));
+    const chaveSabado = JSON.stringify(sabado._computeSyncedOrdersDomain.call(makeThis({ patchObj: sabado })));
+    const chaveSegunda = JSON.stringify(segunda._computeSyncedOrdersDomain.call(makeThis({ patchObj: segunda })));
+    assert.strictEqual(chaveSabado, chaveHoje, "dia seguinte da mesma semana mantém a janela (offset não reinicia)");
+    assert.notStrictEqual(chaveSegunda, chaveHoje, "a chave do domínio precisa mudar na virada da semana");
+    console.log("✓ F2: chave do domínio muda só na virada da semana (offset reinicia)");
 }
 
 // ── Grupo G: setup() ──────────────────────────────────────────────────────
@@ -1004,30 +1048,39 @@ function comFetch(ctx) {
         console.log("✓ K3b: auto-preenchimento não dispara à toa");
     }
 
-    // K4: pedido de outro dia não é reimprimível/estornável no tab Pago
+    // K4: pedido de outra SEMANA não é reimprimível/estornável no tab Pago;
+    //     pedido de segunda da semana atual (fora do dia, dentro da semana) é.
     {
-        const ontem = makeOrder(1, [1], { dateOrder: "2026-11-12 14:00:00" });
-        const hoje = makeOrder(2, [1], { dateOrder: "2026-11-13 14:00:00" });
+        const semanaPassada = makeOrder(1, [1], { dateOrder: "2026-11-08 14:00:00" }); // domingo
+        const segunda = makeOrder(2, [1], { dateOrder: "2026-11-09 14:00:00" }); // segunda 10:00 local
+        const hoje = makeOrder(3, [1], { dateOrder: "2026-11-13 14:00:00" });
 
         const ctx = makeThis();
-        ctx.__selectedOrder = ontem;
+        ctx.__selectedOrder = semanaPassada;
         assert.strictEqual(
             ctx.__patch.getSelectedOrder.call(ctx),
             null,
-            "pedido de ontem não fica selecionado no Pago"
+            "pedido da semana passada não fica selecionado no Pago"
+        );
+
+        ctx.__selectedOrder = segunda;
+        assert.strictEqual(
+            ctx.__patch.getSelectedOrder.call(ctx),
+            segunda,
+            "pedido de segunda da semana atual é selecionável (notinha da semana)"
         );
 
         ctx.__selectedOrder = hoje;
         assert.strictEqual(ctx.__patch.getSelectedOrder.call(ctx), hoje);
 
         ctx.state.filter = "ACTIVE_ORDERS";
-        ctx.__selectedOrder = ontem;
+        ctx.__selectedOrder = semanaPassada;
         assert.strictEqual(
             ctx.__patch.getSelectedOrder.call(ctx),
-            ontem,
+            semanaPassada,
             "outros tabs mantêm a seleção do core"
         );
-        console.log("✓ K4: seleção fora do dia bloqueada só no Pago");
+        console.log("✓ K4: seleção fora da semana bloqueada só no Pago");
     }
 
     // K5: entrar de novo na tela recomeça do offset 0 (o mapa de offsets é da
@@ -1065,25 +1118,25 @@ function comFetch(ctx) {
         console.log("✓ K6: toggle de volta recomeça a lista");
     }
 
-    // K7: clique em linha de outro dia (sobra da virada) não seleciona — o
-    //     core quebraria em getSelectedOrder().get_orderlines()
+    // K7: clique em linha de outra semana (sobra do cache/semana anterior) não
+    //     seleciona — o core quebraria em getSelectedOrder().get_orderlines()
     {
-        const ontem = makeOrder(1, [1], { dateOrder: "2026-11-12 14:00:00" });
-        const hoje = makeOrder(2, [1], { dateOrder: "2026-11-13 14:00:00" });
+        const semanaPassada = makeOrder(1, [1], { dateOrder: "2026-11-08 14:00:00" }); // domingo
+        const segunda = makeOrder(2, [1], { dateOrder: "2026-11-09 14:00:00" }); // segunda 10:00 local
 
         const ctx = makeThis();
-        ctx.__patch.onClickOrder.call(ctx, ontem);
-        assert(!ctx.__superClickCalled, "pedido de ontem não é selecionado no Pago");
+        ctx.__patch.onClickOrder.call(ctx, semanaPassada);
+        assert(!ctx.__superClickCalled, "pedido da semana passada não é selecionado no Pago");
 
-        ctx.__patch.onClickOrder.call(ctx, hoje);
-        assert(ctx.__superClickCalled, "pedido de hoje segue o fluxo do core");
-        assert.strictEqual(ctx.__clickedOrder, hoje);
+        ctx.__patch.onClickOrder.call(ctx, segunda);
+        assert(ctx.__superClickCalled, "pedido da semana atual segue o fluxo do core");
+        assert.strictEqual(ctx.__clickedOrder, segunda);
 
         ctx.state.filter = "ACTIVE_ORDERS";
         ctx.__superClickCalled = false;
-        ctx.__patch.onClickOrder.call(ctx, ontem);
+        ctx.__patch.onClickOrder.call(ctx, semanaPassada);
         assert(ctx.__superClickCalled, "outros tabs mantêm o clique do core");
-        console.log("✓ K7: clique fora do dia ignorado só no Pago");
+        console.log("✓ K7: clique fora da semana ignorado só no Pago");
     }
 
     // K8: busca nova zera o offset do domínio (campo DATE só com data repete
@@ -1131,6 +1184,131 @@ function comFetch(ctx) {
         };
         await assert.rejects(ctx.__patch._fetchSyncedOrders.call(ctx), /unexpected keyword/);
         console.log("✓ K9b: asc propaga o erro de deploy");
+    }
+
+    // ── Grupo L: busca por PRODUTO (DEC-002) ──────────────────────────────
+    // L1: campo Produto declarado com o modelField relacional que o core
+    //     injeta no domain (ticket_screen.js:688-692) e label em pt-BR
+    {
+        const ctx = makeThis();
+        const fields = ctx.__patch._getSearchFields.call(ctx);
+        assert(fields.PRODUTO, "PRODUTO deve existir em _getSearchFields()");
+        assert.strictEqual(
+            fields.PRODUTO.modelField,
+            "lines.product_id.display_name",
+            "PRODUTO.modelField precisa ser searchable (ilike server-side)"
+        );
+        assert.strictEqual(fields.PRODUTO.displayName, "Produto", "PRODUTO.displayName em pt-BR");
+        console.log("✓ L1: PRODUTO usa modelField relacional das linhas");
+    }
+
+    // L2: repr junta o display_name dos produtos das linhas (é o que o
+    //     fuzzyLookup compara contra o termo digitado)
+    {
+        const ctx = makeThis();
+        const fields = ctx.__patch._getSearchFields.call(ctx);
+        const order = makeOrder(1, [1], {
+            lines: [
+                { product_id: { display_name: "Coca-Cola 2L", name: "Coca-Cola" } },
+                { product_id: { display_name: "Pão Francês", name: "Pão Francês" } },
+            ],
+        });
+        assert.strictEqual(
+            fields.PRODUTO.repr(order),
+            "Coca-Cola 2L Pão Francês",
+            "repr = display_name de cada linha, unido por espaço"
+        );
+        console.log("✓ L2: PRODUTO.repr junta os produtos das linhas");
+    }
+
+    // L3: linhas sem produto não quebram o repr (filtros internos podem
+    //     deixar product_id null / lista vazia)
+    {
+        const ctx = makeThis();
+        const fields = ctx.__patch._getSearchFields.call(ctx);
+        assert.strictEqual(fields.PRODUTO.repr(makeOrder(1, [1], { lines: [] })), "");
+        assert.strictEqual(
+            fields.PRODUTO.repr(
+                makeOrder(2, [1], {
+                    lines: [
+                        { product_id: null },
+                        { product_id: { display_name: "Sabão em Pó", name: "Sabão" } },
+                    ],
+                })
+            ),
+            "Sabão em Pó",
+            "linha sem produto é ignorada"
+        );
+        console.log("✓ L3: PRODUTO.repr tolera linha sem product_id");
+    }
+
+    // L4: sem display_name, cai no name do produto (shapes do dataset do POS)
+    {
+        const ctx = makeThis();
+        const fields = ctx.__patch._getSearchFields.call(ctx);
+        const order = makeOrder(1, [1], { lines: [{ product_id: { name: "Arroz 5kg" } }] });
+        assert.strictEqual(fields.PRODUTO.repr(order), "Arroz 5kg");
+        console.log("✓ L4: PRODUTO.repr usa name quando falta display_name");
+    }
+
+    // L5: termo no campo Produto gera ilike server-side + a janela da semana
+    //     (config_id + ilike + janela = o domain completo do fetch)
+    {
+        const ctx = makeThis({ searchTerm: "Coca", fieldName: "PRODUTO" });
+        const domain = ctx.__patch._computeSyncedOrdersDomain.call(ctx);
+        assert.deepStrictEqual(domain, [
+            ["config_id", "=", 1],
+            ["lines.product_id.display_name", "ilike", "%Coca%"],
+            ["date_order", ">=", INICIO_UTC],
+            ["date_order", "<", FIM_UTC],
+        ]);
+        console.log("✓ L5: busca por produto = ilike nas linhas + janela da semana");
+    }
+
+    // L6: com o termo Produto ativo, a lista exibida filtra pelo repr (mesma
+    //     semântica do servidor) e mantém a janela
+    {
+        const ctx = makeThis({ searchTerm: "coca", fieldName: "PRODUTO" });
+        ctx.__baseOrders = [
+            makeOrder(1, [1], {
+                dateOrder: "2026-11-09 14:00:00",
+                lines: [{ product_id: { display_name: "Coca-Cola 2L" } }],
+            }),
+            makeOrder(2, [1], {
+                dateOrder: "2026-11-13 14:00:00",
+                lines: [{ product_id: { display_name: "Pão Francês" } }],
+            }),
+            // semana passada: nem entra, mesmo tendo o produto
+            makeOrder(3, [1], {
+                dateOrder: "2026-11-08 14:00:00",
+                lines: [{ product_id: { display_name: "Coca-Cola 2L" } }],
+            }),
+        ];
+        const lista = ctx.__patch.getFilteredOrderList.call(ctx);
+        assert.deepStrictEqual(lista.map((o) => o.id), [1], "só a notinha da semana que contém o produto");
+        console.log("✓ L6: lista filtrada por produto dentro da semana");
+    }
+
+    // L7: trocar o campo de busca mantém o offset isolado por domínio — a
+    //     chave (domain, ordenação) muda, então o próximo fetch recomeça
+    {
+        const ctx = comFetch(makeThis());
+        ctx.__patch.setup.call(ctx);
+        ctx.state.filter = "SYNCED";
+        ctx.__baseOrders = pedidosDoDia(45);
+        await ctx.__patch._fetchSyncedOrders.call(ctx); // offset 0 → 30
+        const chaveLista = ctx.__patch._pagoChaveDoDominio.call(ctx);
+
+        ctx.state.search = { searchTerm: "Coca", fieldName: "PRODUTO" };
+        await ctx.__patch._fetchSyncedOrders.call(ctx);
+
+        const ultimo = ctx.__chamadas[ctx.__chamadas.length - 1].kwargs;
+        assert.strictEqual(ultimo.offset, 0, "termo de produto recomeça do offset 0");
+        assert(
+            ctx._pagoOffsets.get(chaveLista) === 30,
+            "o offset da listagem sem busca fica preservado na sua própria chave"
+        );
+        console.log("✓ L7: busca por produto reinicia o offset do seu domínio");
     }
 
     console.log("\nTodos os testes passaram ✓");
