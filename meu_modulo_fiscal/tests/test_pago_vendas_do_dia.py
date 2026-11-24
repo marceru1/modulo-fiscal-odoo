@@ -143,7 +143,7 @@ class TestPagoVendasDoDia(TransactionCase):
 
     # ── Filtro da loja no domain (o core só o aplica com domain vazio) ──────
     def test_domain_com_config_nao_traz_pedido_de_outro_caixa(self):
-        """O tab Pago manda `config_id` no domain (a janela do dia nunca é
+        """O tab Pago manda `config_id` no domain (a janela da semana nunca é
         vazia, então o branch `domain == []` do core não roda)."""
         meu = self._pedido('2026-11-13 10:00:00')
 
@@ -172,6 +172,65 @@ class TestPagoVendasDoDia(TransactionCase):
 
         self.assertEqual(self._ids(resultado), {meu.id})
         self.assertEqual(resultado['totalCount'], 1)
+
+    # ── Busca por produto (spec pago-vendas-semana-produto, DEC-002) ────────
+    # DEC-003: nenhuma mudança de backend — o POS manda o domain relacional
+    # pronto e o ORM resolve. Estes testes fixam o contrato do seam.
+    def test_domain_por_produto_devolve_so_pedidos_com_o_produto(self):
+        """`lines.product_id.display_name` ilike acha o produto nas linhas.
+
+        `display_name` é searchable no BaseModel (odoo/odoo/models.py:282,
+        `search='_search_display_name'`, que casa pelo `name` do produto e é
+        case-insensitive por ser ilike). Vale nos DOIS branches do override:
+        o default (delega ao core) e o com `order` (corpo próprio).
+        """
+        refrigerante = self._produto('Refrigerante Cola 2L')
+        com_produto = self._pedido('2026-11-09 10:00:00')  # segunda da semana
+        sem_produto = self._pedido('2026-11-13 16:00:00')  # sexta da semana
+        com_produto.lines.product_id = refrigerante
+
+        domain = [['lines.product_id.display_name', 'ilike', '%cola%']]
+
+        for order in (None, 'date_order asc'):
+            resultado = self._buscar(order=order, domain=domain)
+            self.assertEqual(
+                self._ids(resultado), {com_produto.id},
+                f'order={order!r}: só a notinha que contém o produto',
+            )
+            self.assertEqual(resultado['totalCount'], 1)
+            self.assertNotIn(sem_produto.id, self._ids(resultado))
+
+    def test_busca_por_produto_combinada_com_a_janela_da_semana(self):
+        """O domain que o PDV monta: config_id + ilike nas linhas + janela da
+        semana (seg 00:00 → seg seguinte, UTC). Produto de semana anterior não
+        aparece mesmo tendo o produto."""
+        refrigerante = self._produto('Refrigerante Cola 2L')
+        semana_atual = self._pedido('2026-11-11 10:00:00')  # quarta
+        semana_passada = self._pedido('2026-11-05 10:00:00')  # quinta anterior
+        semana_atual.lines.product_id = refrigerante
+        semana_passada.lines.product_id = refrigerante
+
+        domain = [
+            ['config_id', '=', self.pos_config.id],
+            ['lines.product_id.display_name', 'ilike', '%Cola%'],
+            # 09/11 e 16/11 00:00 em Manaus (UTC-4) → UTC.
+            ['date_order', '>=', '2026-11-09 04:00:00'],
+            ['date_order', '<', '2026-11-16 04:00:00'],
+        ]
+
+        resultado = self._buscar(order='date_order asc', domain=domain)
+
+        self.assertEqual(self._ids(resultado), {semana_atual.id})
+        self.assertEqual(resultado['totalCount'], 1)
+
+    def _produto(self, nome):
+        """Produto novo no catálogo do POS (mesmos defaults do helper)."""
+        return self.env['product.product'].create({
+            'name': nome,
+            'type': 'consu',
+            'list_price': 8.0,
+            'available_in_pos': True,
+        })
 
     def _segundo_caixa(self):
         """Config + sessão de outro caixa (mesma empresa/moeda).
