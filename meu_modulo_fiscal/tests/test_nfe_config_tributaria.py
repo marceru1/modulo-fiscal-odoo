@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Configuração tributária da transferência e marca de conferida (ticket 03)."""
 
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import ValidationError
 from odoo.tests import TransactionCase
 
 
@@ -9,19 +9,10 @@ class TestNfeConfigTributaria(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.grupo_responsavel = cls.env.ref('meu_modulo_fiscal.group_nfe_responsavel_fiscal')
-        cls.grupo_usuario = cls.env.ref('meu_modulo_fiscal.group_nfe_usuario')
         cls.usuario_nfe = cls.env['res.users'].create({
             'name': 'Usuário NF-e Tributário',
             'login': 'nfe_usuario_tributario',
-            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id, cls.grupo_usuario.id])],
-            'company_id': cls.env.company.id,
-            'company_ids': [(6, 0, [cls.env.company.id])],
-        })
-        cls.responsavel = cls.env['res.users'].create({
-            'name': 'Responsável Fiscal Tributário',
-            'login': 'nfe_responsavel_tributario',
-            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id, cls.grupo_responsavel.id])],
+            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id])],
             'company_id': cls.env.company.id,
             'company_ids': [(6, 0, [cls.env.company.id])],
         })
@@ -131,18 +122,10 @@ class TestNfeConfigTributaria(TransactionCase):
                 config.write({'cfop': invalido})
 
     # ── Acesso ───────────────────────────────────────────────────────────────
-    def test_usuario_nfe_nao_altera_operacao(self):
+    def test_usuario_interno_altera_operacao(self):
         config = self._config()
 
-        with self.assertRaises(AccessError):
-            config.with_user(self.usuario_nfe).write({'cfop': '5151'})
-        with self.assertRaises(AccessError):
-            config.with_user(self.usuario_nfe).write({'conferida': True})
-
-    def test_responsavel_marca_e_grava_operacao(self):
-        config = self._config()
-
-        config.with_user(self.responsavel).write({
+        config.with_user(self.usuario_nfe).write({
             'natureza_operacao': 'Transferência para filial',
             'cfop': '5151',
             'conferida': True,
@@ -150,6 +133,7 @@ class TestNfeConfigTributaria(TransactionCase):
 
         self.assertTrue(config.conferida)
         self.assertEqual(config.natureza_operacao, 'Transferência para filial')
+        self.assertEqual(config.cfop, '5151')
 
     # ── CFOP comercial do produto não é sobrescrito ──────────────────────────
     def test_configuracao_nao_toca_o_cfop_do_produto(self):

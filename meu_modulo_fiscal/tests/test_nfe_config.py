@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Grupos e configuração fiscal da NF-e por empresa (ticket 02)."""
+"""Configuração fiscal da NF-e por empresa (ticket 02)."""
 
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase
@@ -12,20 +12,18 @@ class TestNfeConfig(TransactionCase):
         super().setUpClass()
         cls.empresa_a = cls.env.company
         cls.empresa_b = cls.env['res.company'].create({'name': 'Empresa B NF-e'})
-        cls.grupo_usuario = cls.env.ref('meu_modulo_fiscal.group_nfe_usuario')
-        cls.grupo_responsavel = cls.env.ref('meu_modulo_fiscal.group_nfe_responsavel_fiscal')
 
         cls.usuario_nfe = cls.env['res.users'].create({
             'name': 'Usuário NF-e',
             'login': 'nfe_usuario_teste',
-            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id, cls.grupo_usuario.id])],
+            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id])],
             'company_id': cls.empresa_a.id,
             'company_ids': [(6, 0, [cls.empresa_a.id])],
         })
-        cls.responsavel = cls.env['res.users'].create({
-            'name': 'Responsável Fiscal NF-e',
-            'login': 'nfe_responsavel_teste',
-            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id, cls.grupo_responsavel.id])],
+        cls.usuario_duas_empresas = cls.env['res.users'].create({
+            'name': 'Usuário NF-e Duas Empresas',
+            'login': 'nfe_duas_empresas_teste',
+            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id])],
             'company_id': cls.empresa_a.id,
             'company_ids': [(6, 0, [cls.empresa_a.id, cls.empresa_b.id])],
         })
@@ -247,11 +245,15 @@ class TestNfeConfig(TransactionCase):
         self.assertIn('name="fiscal_nfce"', arch_nfce)
         self.assertIn('name="x_ambiente_fiscal"', arch_nfce)
 
-    def test_usuario_nfe_nao_grava_na_aba(self):
-        with self.assertRaises(AccessError):
-            self.empresa_a.with_user(self.usuario_nfe).write({
-                'x_nfe_razao_social': 'Tentativa',
-            })
+    def test_usuario_interno_grava_na_aba(self):
+        self.empresa_a.with_user(self.usuario_nfe).write({
+            'x_nfe_razao_social': 'Gravado pelo usuário interno',
+        })
+
+        config = self.env['nfe.config'].search(
+            [('company_id', '=', self.empresa_a.id)]
+        )
+        self.assertEqual(config.razao_social, 'Gravado pelo usuário interno')
 
     def test_aba_de_empresa_fora_das_permitidas_nao_expoe_config(self):
         config_b = self._criar_config(self.empresa_b, razao_social='Segredo B')
@@ -262,48 +264,31 @@ class TestNfeConfig(TransactionCase):
         self.assertEqual(config_b.razao_social, 'Segredo B')
 
     # ── Acesso ───────────────────────────────────────────────────────────────
-    def test_responsavel_implica_usuario(self):
-        self.assertTrue(
-            self.responsavel.has_group('meu_modulo_fiscal.group_nfe_usuario'),
-            "Responsável fiscal deve herdar as ações do Usuário NF-e",
-        )
+    def test_usuario_interno_acessa_configuracao(self):
+        config = self._criar_config(crt='1')
 
-    def test_usuario_nfe_nao_acessa_configuracao(self):
-        config = self._criar_config()
-
-        with self.assertRaises(AccessError):
-            self.env['nfe.config'].with_user(self.usuario_nfe).search([])
-        with self.assertRaises(AccessError):
-            config.with_user(self.usuario_nfe).read(['crt'])
-        with self.assertRaises(AccessError):
-            self.env['nfe.config'].with_user(self.usuario_nfe).create({
-                'company_id': self.empresa_a.id,
-            })
-
-    def test_responsavel_le_e_grava_configuracao(self):
-        config = self._criar_config()
-
-        lido = config.with_user(self.responsavel).read(['crt', 'ambiente'])
+        lido = config.with_user(self.usuario_nfe).read(['crt', 'ambiente'])
         self.assertEqual(lido[0]['ambiente'], 'homologacao')
-        config.with_user(self.responsavel).write({'serie': 7})
+        config.with_user(self.usuario_nfe).write({'serie': 7})
         self.assertEqual(config.serie, 7)
 
-    def test_responsavel_so_ve_configuracao_das_empresas_permitidas(self):
+    def test_usuario_ve_so_configuracao_das_empresas_permitidas(self):
         config_a = self._criar_config(self.empresa_a)
         config_b = self._criar_config(self.empresa_b, crt='3')
 
-        visiveis = self.env['nfe.config'].with_user(self.responsavel).search([])
+        visiveis = self.env['nfe.config'].with_user(self.usuario_duas_empresas).search([])
         self.assertIn(config_a, visiveis)
         self.assertIn(config_b, visiveis)
 
         # Restringindo as empresas permitidas, a configuração da B desaparece.
-        self.responsavel.company_ids = [(6, 0, [self.empresa_a.id])]
-        visiveis = self.env['nfe.config'].with_user(self.responsavel).search([])
+        self.usuario_duas_empresas.company_ids = [(6, 0, [self.empresa_a.id])]
+        visiveis = self.env['nfe.config'].with_user(self.usuario_duas_empresas).search([])
         self.assertIn(config_a, visiveis)
         self.assertNotIn(config_b, visiveis)
         with self.assertRaises(AccessError):
-            config_b.with_user(self.responsavel).read(['crt'])
+            config_b.with_user(self.usuario_duas_empresas).read(['crt'])
 
-    def test_menu_configuracao_so_para_responsavel(self):
+    def test_menu_configuracao_sem_grupo_restritivo(self):
         menu = self.env.ref('meu_modulo_fiscal.menu_nfe_config')
-        self.assertIn(self.grupo_responsavel, menu.groups_id)
+
+        self.assertFalse(menu.groups_id)

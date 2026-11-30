@@ -3,7 +3,7 @@
 
 from unittest.mock import patch
 
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import UserError
 from odoo.tests import TransactionCase
 
 from .nfe_helper import NfeTransferMixin
@@ -142,14 +142,11 @@ class TestNfeDocumento(NfeTransferMixin, TransactionCase):
         self.assertEqual(self.env['account.move'].search_count([]), faturas)
 
     # ── Guards do servidor (FIXES ROUND 1 — ticket 12) ──────────────────────
-    def _usuario_responsavel(self):
+    def _usuario_interno(self):
         return self.env['res.users'].create({
-            'name': 'Responsável Fiscal Guardas',
-            'login': 'nfe_responsavel_guardas',
-            'groups_id': [(6, 0, [
-                self.env.ref('base.group_user').id,
-                self.env.ref('meu_modulo_fiscal.group_nfe_responsavel_fiscal').id,
-            ])],
+            'name': 'Usuário Interno Guardas',
+            'login': 'nfe_usuario_interno_guardas',
+            'groups_id': [(6, 0, [self.env.ref('base.group_user').id])],
             'company_id': self.env.company.id,
             'company_ids': [(6, 0, [self.env.company.id])],
         })
@@ -158,7 +155,7 @@ class TestNfeDocumento(NfeTransferMixin, TransactionCase):
         """Sem nfe_validar(), ninguém marca a nota como Validada por RPC."""
         picking = self._criar_transferencia()
         nota = self.env['nfe.documento']._nfe_obter_ou_criar(picking)
-        usuario = self._usuario_responsavel()
+        usuario = self._usuario_interno()
 
         with self.assertRaises(UserError):
             nota.with_user(usuario).write({'state': 'validada'})
@@ -171,7 +168,7 @@ class TestNfeDocumento(NfeTransferMixin, TransactionCase):
     def test_write_direto_de_campos_de_origem_e_rejeitado(self):
         picking = self._criar_transferencia()
         nota = self.env['nfe.documento']._nfe_obter_ou_criar(picking)
-        usuario = self._usuario_responsavel()
+        usuario = self._usuario_interno()
         outro_picking = self._criar_transferencia()
 
         for vals in (
@@ -213,7 +210,7 @@ class TestNfeDocumento(NfeTransferMixin, TransactionCase):
             picking.action_nfe_abrir_documento()
 
     # ── Acesso ───────────────────────────────────────────────────────────────
-    def test_usuario_sem_grupo_nfe_nao_prepara(self):
+    def test_usuario_interno_prepara(self):
         picking = self._criar_transferencia()
         usuario_estoque = self.env['res.users'].create({
             'name': 'Usuário Só Estoque',
@@ -224,9 +221,9 @@ class TestNfeDocumento(NfeTransferMixin, TransactionCase):
             'company_ids': [(6, 0, [self.env.company.id])],
         })
 
-        with self.assertRaises(AccessError):
-            picking.with_user(usuario_estoque).action_nfe_emitir()
+        acao = picking.with_user(usuario_estoque).action_nfe_emitir()
 
+        self.assertEqual(acao['res_model'], 'nfe.documento')
         self.assertEqual(
-            self.env['nfe.documento'].search_count([('picking_id', '=', picking.id)]), 0
+            self.env['nfe.documento'].search_count([('picking_id', '=', picking.id)]), 1
         )

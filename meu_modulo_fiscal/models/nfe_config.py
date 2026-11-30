@@ -2,8 +2,8 @@
 """Configuração fiscal da NF-e modelo 55, por empresa (tickets 02 e 03).
 
 Modelo próprio (não ``res.company``) por dois motivos:
-  - a escrita em ``res.company`` é permissão administrativa ampla; o
-    Responsável fiscal não deve ganhar isso para preencher dados fiscais;
+  - a escrita em ``res.company`` é permissão administrativa ampla; a aba
+    NF-e deve funcionar sem exigir administração geral;
   - a configuração é um registro por empresa, com record rule por
     ``company_ids`` do usuário.
 
@@ -199,8 +199,8 @@ class NfeConfig(models.Model):
         string="Conferida",
         default=False,
         copy=False,
-        help="Marcada pelo Responsável fiscal depois de conferir a operação "
-             "com o contador. Qualquer alteração tributária desmarca.",
+        help="Marcada por quem confere a operação com o contador. Qualquer "
+             "alteração tributária desmarca.",
     )
 
     # Campos cuja alteração desmarca a conferência (spec, decisão 4).
@@ -333,10 +333,10 @@ class NfeConfig(models.Model):
         """Alterar dado tributário desmarca a conferência anterior.
 
         A cópia de ``vals`` evita mutar o dict do chamador. Marcar
-        ``conferida`` EXPLICITAMENTE no mesmo write vence: o responsável
-        fiscal está confirmando justamente os valores novos (é o caso do
-        form: ajusta o campo e marca "Conferida" antes de salvar). A aba
-        NF-e da empresa agrupa os campos num único write para preservar isso.
+        ``conferida`` EXPLICITAMENTE no mesmo write vence: quem está
+        confirmando os valores novos ajusta o campo e marca "Conferida" antes
+        de salvar. A aba NF-e da empresa agrupa os campos num único write
+        para preservar isso.
         """
         if 'conferida' not in vals and any(campo in vals for campo in self.CAMPOS_TRIBUTARIOS):
             vals = dict(vals, conferida=False)
@@ -350,7 +350,7 @@ class NfeConfig(models.Model):
         Não sugere logradouro a partir de ``x_endereco_linha1``: o texto livre
         da NFC-e mistura logradouro e número ("Av. 7 DE SETEMBRO, 767") e
         gravar isso como logradouro colocaria o número no campo errado. Sem
-        parse de texto: o responsável fiscal preenche os campos estruturados.
+        parse de texto: o usuário preenche os campos estruturados.
         """
         for config in self:
             sugestoes = self._nfe_sugestoes_da_empresa(config.company_id, {

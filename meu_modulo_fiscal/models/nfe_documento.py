@@ -18,7 +18,7 @@ recalculados ao reabrir (tickets 05 e 07 completam os valores).
 from psycopg2 import IntegrityError
 
 from odoo import _, api, fields, models
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import UserError
 from odoo.tools import float_compare
 
 from .campos_fiscais import CST_PIS_COFINS, ICMS_CST_CSOSN_SELECTION, ORIGEM_SELECTION
@@ -34,8 +34,6 @@ NFE_STATE_SELECTION = [
     ('rascunho', 'Rascunho'),
     ('validada', 'Validada'),
 ]
-
-GRUPO_RESPONSAVEL_FISCAL = 'meu_modulo_fiscal.group_nfe_responsavel_fiscal'
 
 
 class NfeDocumento(models.Model):
@@ -202,8 +200,8 @@ class NfeDocumento(models.Model):
          'Já existe uma NF-e para esta transferência.'),
     ]
 
-    # Dados fiscais e de endereço: somente o Responsável fiscal corrige
-    # (spec, decisões 4 e 7). O snapshot vem da configuração na preparação.
+    # Dados fiscais e de endereço: qualquer usuário interno corrige.
+    # O snapshot vem da configuração na preparação.
     CAMPOS_FISCAIS = (
         'emitente_razao_social', 'emitente_nome_fantasia',
         'emitente_cnpj', 'emitente_ie', 'emitente_ind_ie_dest',
@@ -232,14 +230,6 @@ class NfeDocumento(models.Model):
         'pendencias', 'data_movimentacao', 'data_preparacao',
     )
 
-    pode_editar_fiscal = fields.Boolean(compute='_compute_pode_editar_fiscal')
-
-    @api.depends_context('uid')
-    def _compute_pode_editar_fiscal(self):
-        pode = self.env.user.has_group(GRUPO_RESPONSAVEL_FISCAL)
-        for documento in self:
-            documento.pode_editar_fiscal = pode
-
     def write(self, vals):
         # Origem/estado só mudam pelos métodos aprovados (com sudo). Fora de
         # ``env.su``, escrever ``state``/``pendencias`` permitiria marcar uma
@@ -252,10 +242,6 @@ class NfeDocumento(models.Model):
             )
         fiscal = any(campo in vals for campo in self.CAMPOS_FISCAIS)
         if fiscal:
-            if not self.env.su and not self.env.user.has_group(GRUPO_RESPONSAVEL_FISCAL):
-                raise AccessError(
-                    _("Apenas o Responsável fiscal pode ajustar dados fiscais da NF-e.")
-                )
             # Correção fiscal em nota Validada exige nova validação
             # (spec, decisão 6): volta para Rascunho.
             if any(documento.state == 'validada' for documento in self):
@@ -305,10 +291,6 @@ class NfeDocumento(models.Model):
         transferência** (DEC-009). Devolve a nota a Rascunho.
         """
         self.ensure_one()
-        if not self.env.su and not self.env.user.has_group(GRUPO_RESPONSAVEL_FISCAL):
-            raise AccessError(
-                _("Apenas o Responsável fiscal pode atualizar os dados cadastrais da NF-e.")
-            )
         config = self._nfe_config_da_empresa(self.company_id)
         vals = self._nfe_vals_emitente(self.picking_id, config)
         vals.update(self._nfe_vals_destinataria(self.picking_id))
@@ -699,10 +681,10 @@ class NfeDocumento(models.Model):
     def _nfe_config_da_empresa(self, empresa):
         """Configuração NF-e da empresa, lida com ``sudo``.
 
-        A configuração é do Responsável fiscal e a empresa DESTINATÁRIA pode
-        não estar entre as empresas permitidas do usuário que prepara a nota.
-        O ``sudo`` serve apenas para copiar os dados fiscais necessários para
-        o snapshot — nada além disso é exposto.
+        A configuração é por empresa e a empresa DESTINATÁRIA pode não estar
+        entre as empresas permitidas do usuário que prepara a nota. O ``sudo``
+        serve apenas para copiar os dados fiscais necessários para o snapshot
+        — nada além disso é exposto.
         """
         if not empresa:
             return self.env['nfe.config']
@@ -878,13 +860,6 @@ class NfeDocumentoLinha(models.Model):
     # é proteção no servidor (review 17/11, Important 2).
     CAMPOS_CAPTURA = ('product_id', 'uom_id', 'quantidade', 'custo_unitario', 'move_id')
 
-    pode_editar_fiscal = fields.Boolean(compute='_compute_pode_editar_fiscal')
-
-    @api.depends('documento_id')
-    def _compute_pode_editar_fiscal(self):
-        for linha in self:
-            linha.pode_editar_fiscal = linha.documento_id.pode_editar_fiscal
-
     def write(self, vals):
         captura = [campo for campo in self.CAMPOS_CAPTURA if campo in vals]
         if captura and not self.env.su:
@@ -893,10 +868,6 @@ class NfeDocumentoLinha(models.Model):
                   "e só mudam por Atualizar da transferência: %s.") % ", ".join(captura)
             )
         fiscal = any(campo in vals for campo in self.CAMPOS_FISCAIS)
-        if fiscal and not self.env.su and not self.env.user.has_group(GRUPO_RESPONSAVEL_FISCAL):
-            raise AccessError(
-                _("Apenas o Responsável fiscal pode ajustar dados fiscais dos itens da NF-e.")
-            )
         resultado = super().write(vals)
         if fiscal:
             # Ajuste tributário por item em nota Validada exige nova validação.

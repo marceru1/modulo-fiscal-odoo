@@ -12,24 +12,14 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls._nfe_preparar_cenario()
-        cls.grupo_responsavel = cls.env.ref('meu_modulo_fiscal.group_nfe_responsavel_fiscal')
-        cls.grupo_usuario = cls.env.ref('meu_modulo_fiscal.group_nfe_usuario')
+        # A nota expõe a transferência: ler/atualizar a nota exige acesso ao
+        # estoque, como no fluxo real (spec, seção 7).
         cls.usuario_nfe = cls.env['res.users'].create({
             'name': 'Usuário NF-e Fiscal',
             'login': 'nfe_usuario_fiscal',
-            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id, cls.grupo_usuario.id])],
-            'company_id': cls.env.company.id,
-            'company_ids': [(6, 0, [cls.env.company.id])],
-        })
-        # A nota expõe a transferência: ler/atualizar a nota exige acesso ao
-        # estoque, como no fluxo real (spec, seção 7).
-        cls.responsavel = cls.env['res.users'].create({
-            'name': 'Responsável Fiscal NF-e',
-            'login': 'nfe_responsavel_fiscal_dados',
             'groups_id': [(6, 0, [
                 cls.env.ref('base.group_user').id,
                 cls.env.ref('stock.group_stock_user').id,
-                cls.grupo_responsavel.id,
             ])],
             'company_id': cls.env.company.id,
             'company_ids': [(6, 0, [cls.env.company.id])],
@@ -147,10 +137,6 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
         ):
             with self.assertRaises(UserError):
                 linha.with_user(self.usuario_nfe).write(vals)
-            # Nem o Responsável fiscal muda a captura por escrita direta: a
-            # única via é Atualizar da transferência.
-            with self.assertRaises(UserError):
-                linha.with_user(self.responsavel).write(vals)
 
         self.assertEqual(linha.quantidade, 10.0)
 
@@ -185,14 +171,13 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
 
         self.assertEqual(nota.state, 'rascunho')
 
-    def test_atualizar_cadastro_so_responsavel(self):
+    def test_usuario_interno_atualiza_cadastro(self):
         self._config_completa()
         nota = self._nota(self._criar_transferencia())
 
-        with self.assertRaises(AccessError):
-            nota.with_user(self.usuario_nfe).nfe_atualizar_cadastro()
+        nota.with_user(self.usuario_nfe).nfe_atualizar_cadastro()
 
-        nota.with_user(self.responsavel).nfe_atualizar_cadastro()
+        self.assertEqual(nota.state, 'rascunho')
 
     # ── Critério 5: snapshot não é recalculado ───────────────────────────────
     def test_mudanca_no_cadastro_e_na_config_nao_atualiza_a_nota(self):
@@ -235,18 +220,13 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
         with self.assertRaises(AccessError):
             config_filial.with_user(self.usuario_nfe).read(['logradouro'])
 
-    def test_ajuste_fiscal_por_item_so_responsavel(self):
+    def test_usuario_interno_ajusta_fiscal(self):
         self._config_completa()
         nota = self._nota(self._criar_transferencia())
         linha = nota.linha_ids
 
-        with self.assertRaises(AccessError):
-            linha.with_user(self.usuario_nfe).write({'cfop': '5151'})
-        with self.assertRaises(AccessError):
-            nota.with_user(self.usuario_nfe).write({'emitente_logradouro': 'Rua Nova'})
-
-        linha.with_user(self.responsavel).write({'cfop': '5151'})
-        nota.with_user(self.responsavel).write({'emitente_logradouro': 'Rua Nova'})
+        linha.with_user(self.usuario_nfe).write({'cfop': '5151'})
+        nota.with_user(self.usuario_nfe).write({'emitente_logradouro': 'Rua Nova'})
 
         self.assertEqual(linha.cfop, '5151')
         self.assertEqual(nota.emitente_logradouro, 'Rua Nova')

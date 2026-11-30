@@ -26,11 +26,10 @@ class TestNfeAcesso(NfeTransferMixin, TransactionCase):
             'default_location_dest_id': cls.armazem_b.lot_stock_id.id,
         })
 
-        cls.grupo_usuario = cls.env.ref('meu_modulo_fiscal.group_nfe_usuario')
         cls.usuario_nfe = cls.env['res.users'].create({
             'name': 'Usuário NF-e Acesso',
             'login': 'nfe_usuario_acesso',
-            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id, cls.grupo_usuario.id])],
+            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id])],
             'company_id': cls.env.company.id,
             'company_ids': [(6, 0, [cls.env.company.id])],
         })
@@ -80,10 +79,10 @@ class TestNfeAcesso(NfeTransferMixin, TransactionCase):
         with self.assertRaises(AccessError):
             self.env['account.move'].with_user(self.usuario_nfe).search([])
 
-    def test_configuracao_nao_aparece_para_o_usuario(self):
+    def test_configuracao_aparece_para_o_usuario(self):
         menus = self.env['ir.ui.menu'].with_user(self.usuario_nfe)._visible_menu_ids()
 
-        self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_config').id, menus)
+        self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_config').id, menus)
 
     # ── Lista e filtros ──────────────────────────────────────────────────────
     def test_lista_sem_criacao_avulsa(self):

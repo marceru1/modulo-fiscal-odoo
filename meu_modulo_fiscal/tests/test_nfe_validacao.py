@@ -1,13 +1,9 @@
 # -*- coding: utf-8 -*-
 """Validação local da nota com pendências por campo e item (ticket 08)."""
 
-from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase
 
 from .nfe_helper import NfeTransferMixin
-
-GRUPO_RESPONSAVEL = 'meu_modulo_fiscal.group_nfe_responsavel_fiscal'
-GRUPO_USUARIO = 'meu_modulo_fiscal.group_nfe_usuario'
 
 
 class TestNfeValidacao(NfeTransferMixin, TransactionCase):
@@ -18,16 +14,14 @@ class TestNfeValidacao(NfeTransferMixin, TransactionCase):
         cls.usuario_nfe = cls.env['res.users'].create({
             'name': 'Usuário NF-e Validação',
             'login': 'nfe_usuario_validacao',
-            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id,
-                                  cls.env.ref(GRUPO_USUARIO).id])],
+            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id])],
             'company_id': cls.env.company.id,
             'company_ids': [(6, 0, [cls.env.company.id])],
         })
-        cls.responsavel = cls.env['res.users'].create({
-            'name': 'Responsável Validação',
-            'login': 'nfe_responsavel_validacao',
-            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id,
-                                  cls.env.ref(GRUPO_RESPONSAVEL).id])],
+        cls.outro_usuario = cls.env['res.users'].create({
+            'name': 'Outro Usuário Validação',
+            'login': 'nfe_outro_usuario_validacao',
+            'groups_id': [(6, 0, [cls.env.ref('base.group_user').id])],
             'company_id': cls.env.company.id,
             'company_ids': [(6, 0, [cls.env.company.id])],
         })
@@ -162,7 +156,7 @@ class TestNfeValidacao(NfeTransferMixin, TransactionCase):
         nota.nfe_validar()
         self.assertEqual(nota.state, 'validada')
 
-        nota.linha_ids.with_user(self.responsavel).write({'cfop': '5151'})
+        nota.linha_ids.with_user(self.outro_usuario).write({'cfop': '5151'})
 
         self.assertEqual(nota.state, 'rascunho')
 
@@ -170,16 +164,18 @@ class TestNfeValidacao(NfeTransferMixin, TransactionCase):
         nota = self._nfe_preparar_nota_valida()
         nota.nfe_validar()
 
-        nota.with_user(self.responsavel).write({'emitente_numero': '768'})
+        nota.with_user(self.outro_usuario).write({'emitente_numero': '768'})
 
         self.assertEqual(nota.state, 'rascunho')
 
-    def test_usuario_nao_edita_fiscal_para_revalidar(self):
+    def test_usuario_interno_edita_fiscal_e_revalida(self):
         nota = self._nfe_preparar_nota_valida()
         nota.nfe_validar()
 
-        with self.assertRaises(AccessError):
-            nota.linha_ids.with_user(self.usuario_nfe).write({'ncm': '0000.00.00'})
+        nota.linha_ids.with_user(self.usuario_nfe).write({'ncm': '0000.00.00'})
+
+        self.assertEqual(nota.linha_ids.ncm, '0000.00.00')
+        self.assertEqual(nota.state, 'rascunho', "correção fiscal exige nova validação")
 
     # ── Efeitos colaterais e estados ─────────────────────────────────────────
     def test_validar_nao_altera_estoque_nem_financeiro(self):

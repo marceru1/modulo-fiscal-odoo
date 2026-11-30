@@ -3,7 +3,7 @@
 
 A aba é só uma JANELA para o registro ``nfe.config`` da empresa: mesmo dado,
 fonte única. Nada é gravado em ``res.company`` — os valores são roteados para
-o ``nfe.config`` no ``write()``, então o Responsável fiscal preenche a aba sem
+o ``nfe.config`` no ``write()``, então o usuário interno preenche a aba sem
 ganhar administração geral de empresas, e a aba Fiscal NFC-e
 (``x_ambiente_fiscal``, ``x_csc_*``, ``x_endereco_linha*``) fica intocada.
 
@@ -23,9 +23,6 @@ from .nfe_config import (
     UF_IBGE_SELECTION,
 )
 from .campos_fiscais import CST_PIS_COFINS, ICMS_CST_CSOSN_SELECTION, ORIGEM_SELECTION
-
-GRUPO_RESPONSAVEL_FISCAL = 'meu_modulo_fiscal.group_nfe_responsavel_fiscal'
-GRUPO_SISTEMA = 'base.group_system'
 
 # Campo da aba (res.company) → campo da configuração (nfe.config).
 CAMPOS_ABA_NFE = {
@@ -160,20 +157,13 @@ class ResCompany(models.Model):
     def _compute_aba_nfe(self):
         """Expõe o ``nfe.config`` da própria empresa na aba.
 
-        Usuário sem acesso à configuração (ou empresa fora das permitidas)
-        vê os campos vazios; a record rule do ``nfe.config`` continua sendo o
-        filtro, sem ``sudo`` que a furaria.
+        A record rule do ``nfe.config`` filtra pelas empresas permitidas ao
+        usuário; empresa fora do acesso lê os campos vazios, sem ``sudo``
+        que furaria a regra.
         """
-        pode_ler = (
-            self.env.su
-            or self.env.user.has_group(GRUPO_RESPONSAVEL_FISCAL)
-            or self.env.user.has_group(GRUPO_SISTEMA)
-        )
         for company in self:
-            config = (
-                self.env['nfe.config'].search(
-                    [('company_id', '=', company.id)], limit=1
-                ) if pode_ler else self.env['nfe.config']
+            config = self.env['nfe.config'].search(
+                [('company_id', '=', company.id)], limit=1
             )
             for campo_empresa, campo_config in CAMPOS_ABA_NFE.items():
                 company[campo_empresa] = config[campo_config] if config else False
@@ -188,7 +178,7 @@ class ResCompany(models.Model):
         if vals_config:
             # A configuração é gravada num write único (a marca "Conferida"
             # depende disso) e ANTES do write da empresa, que pode nem
-            # acontecer (o Responsável fiscal não tem administração geral).
+            # acontecer (a aba não exige administração geral).
             vals = {
                 campo: valor for campo, valor in vals.items()
                 if campo not in CAMPOS_ABA_NFE

@@ -5,8 +5,8 @@
 
         (a) Campo Filial destinatária na aba Additional Info.
         (b) Botão Emitir NF-e no header, visível só quando a origem é
-            elegível para o usuário do grupo NF-e — a condição é revalidada
-            no servidor por nfe_verificar_elegibilidade().
+            elegível — a condição é revalidada no servidor por
+            nfe_verificar_elegibilidade().
         (c) Stat button com a situação da nota, quando já preparada.
 
         Nenhum nó do core é removido (sem position="replace"), então o
@@ -22,7 +22,6 @@
                         type="object"
                         string="Emitir NF-e"
                         class="btn-primary"
-                        groups="meu_modulo_fiscal.group_nfe_usuario"
                         invisible="state != 'done' or picking_type_code != 'internal' or not x_nfe_filial_id"/>
             </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
@@ -31,7 +30,6 @@
                         type="object"
                         class="oe_stat_button"
                         icon="fa-file-text-o"
-                        groups="meu_modulo_fiscal.group_nfe_usuario"
                         invisible="not x_nfe_documento_id">
                     <div class="o_stat_info">
                         <span class="o_stat_text">NF-e</span>
