@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Formulário da NF-e modelo 55 (ticket 04).
+
+        Sem botões de Validar/Emitir nesta etapa: eles só entram nos tickets
+        08/09 ("nenhum botão sem função"). Aqui o operador confere cabeçalho
+        e itens da transferência.
+
+        Sem travas por grupo: qualquer usuário interno com acesso à nota
+        corrige os dados fiscais e atualiza o cadastro.
+    -->
+    <record id="view_nfe_documento_form" model="ir.ui.view">
+        <field name="name">nfe.documento.form</field>
+        <field name="model">nfe.documento</field>
+        <field name="arch" type="xml">
+            <form string="NF-e" create="false">
+                <header>
+                    <button name="nfe_validar" type="object" string="Validar NF-e"
+                            class="btn-primary"
+                            invisible="state != 'rascunho' or divergente"/>
+                    <button name="nfe_emitir" type="object" string="Emitir"
+                            class="btn-primary"
+                            invisible="state != 'validada' or divergente"
+                            confirm="Emitir agora? Nesta etapa é apenas uma simulação: nenhuma NF-e será emitida."/>
+                    <button name="nfe_atualizar_da_transferencia" type="object"
+                            string="Atualizar da transferência"
+                            class="btn-secondary"
+                            invisible="not divergente"
+                            confirm="Sincronizar produtos e quantidades com a transferência? O custo já capturado dos itens existentes é preservado e a nota volta para Rascunho."/>
+                    <button name="nfe_atualizar_cadastro" type="object"
+                            string="Atualizar cadastro"
+                            class="btn-secondary"
+                            confirm="Recapturar identificação e endereços das abas NF-e das duas empresas? A nota volta para Rascunho; itens, quantidades e custos são preservados."/>
+                    <field name="divergente" invisible="1"/>
+                    <field name="state" widget="statusbar" statusbar_visible="rascunho,validada"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <div class="alert alert-danger" role="status" invisible="not divergente">
+                        <strong>A transferência mudou depois da preparação</strong>
+                        <p>A nota está bloqueada para Validar e Emitir. Use
+                           <em>Atualizar da transferência</em> e valide de novo.</p>
+                        <field name="divergencia_detalhe" readonly="1" nolabel="1"/>
+                    </div>
+                    <div class="alert alert-warning" role="status" invisible="not pendencias">
+                        <strong>Pendências da conferência local</strong>
+                        <field name="pendencias" readonly="1" nolabel="1"/>
+                    </div>
+                    <div class="alert alert-info" role="status">
+                        A conferência é local e <strong>não é autorização fiscal</strong>:
+                        ela apenas verifica os dados antes de preparar o envio.
+                    </div>
+                    <group>
+                        <group string="Origem">
+                            <field name="picking_id"/>
+                            <field name="data_movimentacao"/>
+                            <field name="data_preparacao"/>
+                        </group>
+                        <group string="Empresas">
+                            <field name="company_id"/>
+                            <field name="filial_id"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Produtos" name="produtos">
+                            <field name="linha_ids">
+                                <list string="Produtos transferidos">
+                                    <field name="product_id"/>
+                                    <field name="descricao" optional="show"/>
+                                    <field name="uom_id"/>
+                                    <field name="quantidade"/>
+                                    <field name="custo_unitario"/>
+                                    <field name="total_linha" sum="Total dos produtos"/>
+                                    <field name="ncm" optional="show"/>
+                                    <field name="cfop" optional="show"/>
+                                    <field name="origem" optional="show"/>
+                                    <field name="icms_cst_csosn" optional="show"/>
+                                    <field name="pis_cst" optional="hide"/>
+                                    <field name="cofins_cst" optional="hide"/>
+                                </list>
+                            </field>
+                            <group class="oe_subtotal_footer">
+                                <field name="total_produtos"/>
+                            </group>
+                        </page>
+                        <page string="Dados complementares" name="complementares">
+                            <group>
+                                <group string="Transporte">
+                                    <field name="modalidade_frete"/>
+                                    <field name="transportadora" placeholder="Nome da transportadora (opcional)"/>
+                                </group>
+                                <group string="Pagamento">
+                                    <field name="forma_pagamento"/>
+                                    <field name="valor_pagamento"/>
+                                </group>
+                            </group>
+                            <separator string="Informações adicionais"/>
+                            <field name="informacoes_adicionais" nolabel="1"
+                                   placeholder="Observações que vão para a NF-e"/>
+                        </page>
+                        <page string="Dados fiscais" name="fiscais">
+                            <div class="alert alert-info" role="status">
+                                Dados copiados da configuração fiscal na preparação da nota.
+                                Alterações posteriores na configuração NÃO atualizam esta nota —
+                                a correção no rascunho é explícita e exige nova validação.
+                            </div>
+                            <group string="Operação">
+                                <field name="natureza_operacao"/>
+                                <field name="finalidade"/>
+                                <field name="ambiente"/>
+                                <field name="serie"/>
+                            </group>
+                            <group string="Emitente">
+                                <group string="Identificação">
+                                    <field name="emitente_razao_social"/>
+                                    <field name="emitente_nome_fantasia"/>
+                                    <field name="emitente_cnpj"/>
+                                    <field name="emitente_ie"/>
+                                    <field name="emitente_ind_ie_dest"/>
+                                    <field name="emitente_crt"/>
+                                    <field name="emitente_telefone"/>
+                                    <field name="emitente_email_fiscal"/>
+                                </group>
+                                <group string="Endereço">
+                                    <field name="emitente_logradouro"/>
+                                    <field name="emitente_numero"/>
+                                    <field name="emitente_complemento"/>
+                                    <field name="emitente_bairro"/>
+                                    <field name="emitente_municipio"/>
+                                    <field name="emitente_ibge_municipio"/>
+                                    <field name="emitente_uf"/>
+                                    <field name="emitente_cep"/>
+                                </group>
+                                <group string="Complementares">
+                                    <field name="emitente_inscricao_municipal"/>
+                                    <field name="emitente_cnae"/>
+                                    <field name="emitente_iest"/>
+                                    <field name="emitente_isuf"/>
+                                </group>
+                            </group>
+                            <group string="Destinatária">
+                                <group string="Identificação">
+                                    <field name="destinataria_razao_social"/>
+                                    <field name="destinataria_nome_fantasia"/>
+                                    <field name="destinataria_cnpj"/>
+                                    <field name="destinataria_ie"/>
+                                    <field name="destinataria_ind_ie_dest"/>
+                                    <field name="destinataria_crt"/>
+                                    <field name="destinataria_telefone"/>
+                                    <field name="destinataria_email_fiscal"/>
+                                </group>
+                                <group string="Endereço">
+                                    <field name="destinataria_logradouro"/>
+                                    <field name="destinataria_numero"/>
+                                    <field name="destinataria_complemento"/>
+                                    <field name="destinataria_bairro"/>
+                                    <field name="destinataria_municipio"/>
+                                    <field name="destinataria_ibge_municipio"/>
+                                    <field name="destinataria_uf"/>
+                                    <field name="destinataria_cep"/>
+                                </group>
+                                <group string="Complementares">
+                                    <field name="destinataria_inscricao_municipal"/>
+                                    <field name="destinataria_cnae"/>
+                                    <field name="destinataria_iest"/>
+                                    <field name="destinataria_isuf"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Lista: sem criação avulsa nesta versão (a nota nasce da transferência). -->
+    <record id="view_nfe_documento_list" model="ir.ui.view">
+        <field name="name">nfe.documento.list</field>
+        <field name="model">nfe.documento</field>
+        <field name="arch" type="xml">
+            <list create="false" delete="false">
+                <field name="name"/>
+                <field name="picking_id"/>
+                <field name="data_movimentacao"/>
+                <field name="company_id"/>
+                <field name="filial_id"/>
+                <field name="total_produtos" sum="Total dos produtos"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'rascunho'"
+                       decoration-success="state == 'validada'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_nfe_documento_search" model="ir.ui.view">
+        <field name="name">nfe.documento.search</field>
+        <field name="model">nfe.documento</field>
+        <field name="arch" type="xml">
+            <search string="Notas fiscais">
+                <field name="name"/>
+                <field name="picking_id" filter_domain="[('picking_id.name', 'ilike', self)]"/>
+                <field name="company_id"/>
+                <field name="filial_id"/>
+                <filter name="periodo" date="data_movimentacao" string="Período"/>
+                <separator/>
+                <filter name="situacao_rascunho" string="Rascunho" domain="[('state', '=', 'rascunho')]"/>
+                <filter name="situacao_validada" string="Validada" domain="[('state', '=', 'validada')]"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="agrupar_empresa" string="Empresa" context="{'group_by': 'company_id'}"/>
+                    <filter name="agrupar_filial" string="Filial" context="{'group_by': 'filial_id'}"/>
+                    <filter name="agrupar_situacao" string="Situação" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_nfe_documento" model="ir.actions.act_window">
+        <field name="name">Notas fiscais</field>
+        <field name="res_model">nfe.documento</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Nenhuma NF-e preparada</p>
+            <p>A nota nasce do botão <strong>Emitir NF-e</strong> de uma transferência concluída para a filial.</p>
+        </field>
+    </record>
+</odoo>
