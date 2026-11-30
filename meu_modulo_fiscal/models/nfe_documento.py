@@ -448,7 +448,7 @@ class NfeDocumento(models.Model):
             )
         elif not config.conferida:
             pendencias.append(
-                "Configuração fiscal da operação não conferida pelo Responsável fiscal."
+                "Configuração fiscal da operação não conferida."
             )
 
         if not self.ambiente:
@@ -841,8 +841,8 @@ class NfeDocumentoLinha(models.Model):
         currency_field='currency_id',
     )
 
-    # ── Snapshot fiscal do item (ticket 07) ──────────────────────────────────
-    # Editáveis apenas pelo Responsável fiscal, em Rascunho (view + write).
+    # Snapshot fiscal do item (ticket 07)
+    # Editáveis em Rascunho (view + write); qualquer usuário interno corrige.
     descricao = fields.Char(string="Descrição")
     ncm = fields.Char(string="NCM")
     origem = fields.Selection(ORIGEM_SELECTION, string="Origem")
