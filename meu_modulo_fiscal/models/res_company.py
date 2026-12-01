@@ -19,13 +19,15 @@ class ResCompany(models.Model):
     )
     
     x_endereco_linha1 = fields.Char(
-        string="Endereço Fiscal (Linha 1)",
-        help="Ex: Av. 7 DE SETEMBRO, 767"
+        string="Endereço Fiscal (Linha 1) — visualização no cupom",
+        help="Apenas visualização no cupom e comprovantes. Não altera NFC-e, "
+             "NF-e nem o cadastro nativo da empresa. Ex: Av. 7 DE SETEMBRO, 767"
     )
     
     x_endereco_linha2 = fields.Char(
-        string="Endereço Fiscal (Linha 2)",
-        help="Ex: Centro, Itacoatiara, AM"
+        string="Endereço Fiscal (Linha 2) — visualização no cupom",
+        help="Apenas visualização no cupom e comprovantes. Não altera NFC-e, "
+             "NF-e nem o cadastro nativo da empresa. Ex: Centro, Itacoatiara, AM"
     )
 
     # TODO: derivar default de x_uf_codigo se migrar para multi-estado
