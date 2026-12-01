@@ -28,6 +28,41 @@ class ResCompany(models.Model):
         help="Ex: Centro, Itacoatiara, AM"
     )
 
+    # Endereço impresso no cupom/comprovantes. Fonte: cadastro nativo da
+    # empresa (Informações gerais → Endereço). As linhas x_endereco_linha*
+    # acima são fallback legado enquanto o endereço nativo estiver vazio.
+    x_cupom_endereco_linha1 = fields.Char(
+        string="Endereço do cupom (linha 1)",
+        compute="_compute_x_cupom_endereco",
+        help="Endereço + complemento do cadastro nativo da empresa. "
+             "Fallback: Endereço Fiscal (Linha 1) enquanto o nativo estiver vazio.",
+    )
+    x_cupom_endereco_linha2 = fields.Char(
+        string="Endereço do cupom (linha 2)",
+        compute="_compute_x_cupom_endereco",
+        help="Cidade + UF do cadastro nativo da empresa. "
+             "Fallback: Endereço Fiscal (Linha 2) enquanto o nativo estiver vazio.",
+    )
+
+    @api.depends('street', 'street2', 'city', 'state_id',
+                 'x_endereco_linha1', 'x_endereco_linha2')
+    def _compute_x_cupom_endereco(self):
+        for company in self:
+            rua = ", ".join(filter(None, [
+                (company.street or '').strip(),
+                (company.street2 or '').strip(),
+            ])) if company.street else ''
+            uf = (company.state_id.code or company.state_id.name or '').strip()
+            cidade = ", ".join(filter(None, [
+                (company.city or '').strip(), uf,
+            ])) if company.city else ''
+            company.x_cupom_endereco_linha1 = (
+                rua or (company.x_endereco_linha1 or '').strip()
+            )
+            company.x_cupom_endereco_linha2 = (
+                cidade or (company.x_endereco_linha2 or '').strip()
+            )
+
     # TODO: derivar default de x_uf_codigo se migrar para multi-estado
     x_url_qrcode_homolog = fields.Char(
         string="URL QR Code (Homologação)",
@@ -114,6 +149,8 @@ class ResCompany(models.Model):
             'x_ie',
             'x_endereco_linha1',
             'x_endereco_linha2',
+            'x_cupom_endereco_linha1',
+            'x_cupom_endereco_linha2',
             'x_uf_codigo',
             'x_ambiente_fiscal',
             'x_csc_id',

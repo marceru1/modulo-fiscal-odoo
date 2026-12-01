@@ -207,8 +207,8 @@ patch(PosOrder.prototype, {
             nome: my_company.name || "",
             cnpj: my_company.x_cnpj || "",
             ie: my_company.x_ie || "",
-            endereco_linha1: my_company.x_endereco_linha1 || "",
-            endereco_linha2: my_company.x_endereco_linha2 || "",
+            endereco_linha1: my_company.x_cupom_endereco_linha1 || my_company.x_endereco_linha1 || "",
+            endereco_linha2: my_company.x_cupom_endereco_linha2 || my_company.x_endereco_linha2 || "",
             telefone: my_company.phone || "",
         };
 

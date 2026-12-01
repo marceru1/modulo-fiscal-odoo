@@ -7,7 +7,17 @@
         <field name="arch" type="xml">
             <xpath expr="//notebook" position="inside">
                 <page string="Fiscal NFC-e" name="fiscal_nfce">
-                    <group string="Identificação Fiscal">
+                    <div class="alert alert-info" role="status">
+                        O cupom e os comprovantes usam o <strong>endereço nativo</strong>
+                        da empresa (aba Informações gerais → Endereço). As duas linhas
+                        abaixo são <strong>fallback legado</strong> e só aparecem enquanto
+                        o endereço nativo estiver vazio.
+                    </div>
+                    <group string="Prévia do cupom (endereço nativo)">
+                        <field name="x_cupom_endereco_linha1" readonly="1"/>
+                        <field name="x_cupom_endereco_linha2" readonly="1"/>
+                    </group>
+                    <group string="Identificação Fiscal (legado)">
                         <field name="x_cnpj" placeholder="14 dígitos sem pontuação"/>
                         <field name="x_ie" placeholder="Apenas números"/>
                         <field name="x_endereco_linha1" placeholder="Rua, Número, Bairro"/>
