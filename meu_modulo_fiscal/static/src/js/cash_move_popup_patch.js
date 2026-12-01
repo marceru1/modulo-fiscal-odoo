@@ -186,8 +186,8 @@ patch(CashMovePopup.prototype, {
                     empresa: {
                         nome: this.pos.company.name || "",
                         cnpj: this.pos.company.x_cnpj || "",
-                        endereco_linha1: this.pos.company.x_cupom_endereco_linha1 || this.pos.company.x_endereco_linha1 || "",
-                        endereco_linha2: this.pos.company.x_cupom_endereco_linha2 || this.pos.company.x_endereco_linha2 || "",
+                        endereco_linha1: this.pos.company.x_endereco_linha1 || "",
+                        endereco_linha2: this.pos.company.x_endereco_linha2 || "",
                     },
                     formattedAmount,
                     reason,

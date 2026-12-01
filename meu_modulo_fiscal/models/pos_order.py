@@ -767,8 +767,8 @@ class PosSession(models.Model):
             'nome': company.name or '',
             'cnpj': (company.x_cnpj or '').strip(),
             'ie': (company.x_ie or '').strip(),
-            'endereco_linha1': (company.x_cupom_endereco_linha1 or company.x_endereco_linha1 or '').strip(),
-            'endereco_linha2': (company.x_cupom_endereco_linha2 or company.x_endereco_linha2 or '').strip(),
+            'endereco_linha1': (company.x_endereco_linha1 or '').strip(),
+            'endereco_linha2': (company.x_endereco_linha2 or '').strip(),
             'telefone': company.phone or '',
         }
 
