@@ -31,6 +31,7 @@ class NfeTransferMixin:
             'location_id': tipo.default_location_src_id.id,
             'location_dest_id': tipo.default_location_dest_id.id,
             'x_nfe_filial_id': (filial or cls.filial).id,
+            'x_emitir_nfe': True,
         })
         cls.env['stock.move'].create({
             'name': produto.name,

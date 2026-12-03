@@ -3,7 +3,8 @@
     <!--
         NF-e modelo 55 — vínculo com a transferência (tickets 01 e 04).
 
-        (a) Campo Filial destinatária na aba Additional Info.
+        (a) Campo Cliente na aba Additional Info (checkbox Emitir NF-e +
+            tipo de operação, CFOP, natureza, cliente e forma de pagamento).
         (b) Botão Emitir NF-e no header, visível só quando a origem é
             elegível — a condição é revalidada no servidor por
             nfe_verificar_elegibilidade().
@@ -22,7 +23,7 @@
                         type="object"
                         string="Emitir NF-e"
                         class="btn-primary"
-                        invisible="state != 'done' or picking_type_code != 'internal' or not x_nfe_filial_id"/>
+                        invisible="state != 'done' or picking_type_code != 'internal' or not x_emitir_nfe or not x_nfe_filial_id"/>
             </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <field name="x_nfe_documento_id" invisible="1"/>
@@ -38,9 +39,19 @@
                 </button>
             </xpath>
             <xpath expr="//page[@name='extra']//group[@name='other_infos']" position="inside">
-                <field name="x_nfe_filial_id"
-                       readonly="state in ['cancel', 'done']"
-                       options="{'no_create': True}"/>
+                <group string="NF-e" name="nfe_group" invisible="picking_type_code != 'internal'">
+                    <field name="x_emitir_nfe"/>
+                    <group invisible="not x_emitir_nfe">
+                        <field name="x_nfe_tipo_operacao"/>
+                        <field name="x_nfe_cfop" placeholder="5152"/>
+                        <field name="x_nfe_natureza_operacao"/>
+                        <field name="x_nfe_filial_id"
+                               readonly="state in ['cancel', 'done']"
+                               options="{'no_create': True}"
+                               domain="[('id', '!=', company_id)]"/>
+                        <field name="x_nfe_forma_pagamento"/>
+                    </group>
+                </group>
             </xpath>
         </field>
     </record>

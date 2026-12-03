@@ -62,6 +62,7 @@ class TestNfeValidacao(NfeTransferMixin, TransactionCase):
             'l10n_br_im_code': False,
         })
         picking = self._criar_transferencia()
+        picking.x_nfe_cfop = False  # força a pendência de CFOP neste cenário
         nota = self.env['nfe.documento']._nfe_obter_ou_criar(picking)
 
         acao = nota.nfe_validar()
@@ -106,7 +107,7 @@ class TestNfeValidacao(NfeTransferMixin, TransactionCase):
         nota.nfe_validar()
 
         self.assertEqual(nota.state, 'rascunho')
-        self.assertIn("Filial destinatária", nota.pendencias)
+        self.assertIn("Cliente", nota.pendencias)
 
     # ── Validação por PAPEL (amenda 18/11 — critérios 14 e 19) ──────────────
     def test_destinataria_sem_crt_serie_ou_ambiente_valida(self):

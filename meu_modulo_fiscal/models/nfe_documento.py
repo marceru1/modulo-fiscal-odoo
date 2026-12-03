@@ -109,6 +109,10 @@ class NfeDocumento(models.Model):
     ambiente = fields.Selection(AMBIENTE_SELECTION, string="Ambiente")
     serie = fields.Integer(string="Série")
     natureza_operacao = fields.Char(string="Natureza da operação")
+    tipo_operacao = fields.Selection(
+        [('0', '0 - Entrada'), ('1', '1 - Saída')],
+        string="Tipo de operação", default='1',
+    )
     finalidade = fields.Selection(FINALIDADE_SELECTION, string="Finalidade")
 
     # ── Snapshot fiscal da destinatária (config da filial, ticket 07) ────────
@@ -150,9 +154,14 @@ class NfeDocumento(models.Model):
     )
     transportadora = fields.Char(string="Transportadora")
     forma_pagamento = fields.Selection(
-        selection=[('sem_pagamento', 'Sem pagamento')],
+        selection=[
+            ('sem_pagamento', 'Sem pagamento'),
+            ('0', '0 - À vista'),
+            ('1', '1 - A prazo'),
+            ('2', '2 - Outros'),
+        ],
         string="Forma de pagamento",
-        default='sem_pagamento',
+        default='2',
         required=True,
     )
     valor_pagamento = fields.Monetary(
@@ -365,6 +374,7 @@ class NfeDocumento(models.Model):
             'serie': self.serie,
             'operacao': {
                 'natureza': self.natureza_operacao,
+                'tipo_operacao': self.tipo_operacao,
                 'finalidade': self.finalidade,
             },
             'itens': [
@@ -795,7 +805,11 @@ class NfeDocumento(models.Model):
         vals.update({
             'ambiente': config.ambiente,
             'serie': config.serie,
-            'natureza_operacao': config.natureza_operacao,
+            'natureza_operacao': (
+                picking.x_nfe_natureza_operacao or config.natureza_operacao
+            ),
+            'tipo_operacao': picking.x_nfe_tipo_operacao or '1',
+            'forma_pagamento': picking.x_nfe_forma_pagamento or '2',
             'finalidade': config.finalidade,
         })
         return vals
@@ -843,7 +857,7 @@ class NfeDocumento(models.Model):
             'descricao': move.product_id.display_name,
             'ncm': move.product_id.x_ncm_id.code,
             'origem': config.origem,
-            'cfop': config.cfop,
+            'cfop': move.picking_id.x_nfe_cfop or config.cfop,
             'icms_cst_csosn': config.icms_cst_csosn,
             'pis_cst': config.pis_cst,
             'cofins_cst': config.cofins_cst,

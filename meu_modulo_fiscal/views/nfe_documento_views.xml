@@ -109,6 +109,7 @@
                             </div>
                             <group string="Operação">
                                 <field name="natureza_operacao"/>
+                                <field name="tipo_operacao"/>
                                 <field name="finalidade"/>
                                 <field name="ambiente"/>
                                 <field name="serie"/>

@@ -244,7 +244,8 @@ class TestNfeConfig(TransactionCase):
                       'x_nfe_email_fiscal', 'x_nfe_inscricao_municipal',
                       'x_nfe_isuf', 'x_nfe_logradouro', 'x_nfe_numero',
                       'x_nfe_complemento', 'x_nfe_bairro', 'x_nfe_municipio',
-                      'x_nfe_uf', 'x_nfe_cep'):
+                      'x_nfe_uf', 'x_nfe_cep', 'x_nfe_natureza_operacao',
+                      'x_nfe_cfop'):
             self.assertNotIn(
                 'name="%s"' % campo, arch,
                 "campo %s não deve mais estar na aba NF-e" % campo,

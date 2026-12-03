@@ -84,16 +84,16 @@
                         </group>
                     </group>
                     <div class="alert alert-warning" role="status" invisible="x_nfe_conferida">
-                        Operação de transferência ainda NÃO conferida. Os valores abaixo
-                        são referência (CFOP 5152, CSOSN 102, PIS/COFINS 07) e dependem
-                        de confirmação do responsável fiscal com o contador. A NF-e não
-                        pode ser validada enquanto a operação não estiver conferida.
+                        Operação de transferência ainda NÃO conferida. Os valores
+                        tributários abaixo são referência (CSOSN 102, PIS/COFINS 07)
+                        e dependem de confirmação do responsável fiscal com o
+                        contador. Natureza e CFOP são preenchidos na transferência.
+                        A NF-e não pode ser validada enquanto a operação não
+                        estiver conferida.
                     </div>
                     <group string="Operação de transferência">
                         <group>
-                            <field name="x_nfe_natureza_operacao"/>
                             <field name="x_nfe_finalidade"/>
-                            <field name="x_nfe_cfop" placeholder="5152"/>
                         </group>
                         <group>
                             <field name="x_nfe_icms_cst_csosn"/>

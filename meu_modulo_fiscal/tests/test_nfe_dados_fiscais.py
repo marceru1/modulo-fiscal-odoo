@@ -237,13 +237,30 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
         self.assertEqual(nota.linha_ids.ncm, ncm.code)
 
     # ── Pagamento e transporte padrão ────────────────────────────────────────
-    def test_pagamento_padrao_sem_pagamento_e_transporte_simples(self):
+    def test_pagamento_padrao_outros_e_transporte_simples(self):
         self._config_completa()
         nota = self._nota(self._criar_transferencia())
 
-        self.assertEqual(nota.forma_pagamento, 'sem_pagamento')
+        self.assertEqual(nota.forma_pagamento, '2')
         self.assertEqual(nota.valor_pagamento, 0.0)
         self.assertEqual(nota.modalidade_frete, '9')
+
+    def test_snapshot_operacao_vem_do_picking(self):
+        self._config_completa()
+        picking = self._criar_transferencia()
+        picking.write({
+            'x_nfe_tipo_operacao': '0',
+            'x_nfe_cfop': '6152',
+            'x_nfe_natureza_operacao': 'Venda de mercadoria',
+            'x_nfe_forma_pagamento': '1',
+        })
+
+        nota = self._nota(picking)
+
+        self.assertEqual(nota.tipo_operacao, '0')
+        self.assertEqual(nota.natureza_operacao, 'Venda de mercadoria')
+        self.assertEqual(nota.forma_pagamento, '1')
+        self.assertEqual(nota.linha_ids.cfop, '6152')
 
     # ── Acesso ao snapshot ───────────────────────────────────────────────────
     def test_usuario_le_o_snapshot_sem_acesso_a_config_da_filial(self):
@@ -271,9 +288,10 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
         self.assertEqual(nota.emitente_logradouro, 'Rua Nova')
 
     def test_sem_configuracao_a_nota_e_criada_com_campos_vazios(self):
-        """Faltar config não impede preparar; a pendência é da validação."""
+        """Sem config, a nota usa os defaults da transferência; a pendência é da validação."""
         nota = self._nota(self._criar_transferencia())
 
         self.assertFalse(nota.emitente_crt)
-        self.assertFalse(nota.linha_ids.cfop)
+        self.assertEqual(nota.linha_ids.cfop, '5152')
+        self.assertEqual(nota.natureza_operacao, 'Transferência de mercadoria')
         self.assertEqual(nota.state, 'rascunho')
