@@ -24,3 +24,6 @@ from . import test_nfe_dados_fiscais
 from . import test_nfe_validacao
 from . import test_nfe_emissao
 from . import test_nfe_divergencia
+
+# Gestão de acessos por função.
+from . import test_acessos_guarda
