@@ -12,14 +12,16 @@ import { ask } from "@point_of_sale/app/store/make_awaitable_dialog";
  * do `credit_limit` dele (sem funcionário).
  *
  * @param {object} partner - res.partner do pedido (usa .name)
- * @param {number} orderTotal - total da compra com imposto
+ * @param {number} valorAPrazo - valor da compra efetivamente pago a prazo
+ *   (soma das linhas pay_later), não o total da venda — a parte paga à vista
+ *   não consome o limite do contato
  * @param {object} limiteData - retorno de prazo_limite_credito → { credit, credit_limit }
  * @returns {{ok: boolean, msg?: string, tipo?: string}}
- *   - { ok: true } quando credit + orderTotal <= limite
+ *   - { ok: true } quando credit + valorAPrazo <= limite
  *   - { ok: false, tipo: 'excedido', msg } quando limite excedido
  *   - { ok: false, tipo: 'sem_limite', msg } quando limite === 0 ou null/undefined (DEC-C: hard block)
  */
-export function _checkLimitePrazo(partner, orderTotal, limiteData) {
+export function _checkLimitePrazo(partner, valorAPrazo, limiteData) {
     const credit = (limiteData && limiteData.credit) || 0;
     const limite = (limiteData && limiteData.credit_limit) || 0;
 
@@ -34,13 +36,13 @@ export function _checkLimitePrazo(partner, orderTotal, limiteData) {
         };
     }
 
-    if (credit + orderTotal > limite) {
+    if (credit + valorAPrazo > limite) {
         return {
             ok: false,
             tipo: "excedido",
             msg:
-                `⚠️ Saldo a prazo (${credit.toFixed(2)}) + esta compra (${orderTotal.toFixed(2)}) = ` +
-                `${(credit + orderTotal).toFixed(2)} excede o limite de ${limite.toFixed(2)} para ${partner.name}.`,
+                `⚠️ Saldo a prazo (${credit.toFixed(2)}) + esta compra a prazo (${valorAPrazo.toFixed(2)}) = ` +
+                `${(credit + valorAPrazo).toFixed(2)} excede o limite de ${limite.toFixed(2)} para ${partner.name}.`,
         };
     }
 
@@ -73,10 +75,16 @@ patch(PaymentScreen.prototype, {
             const partner = order.get_partner();
             if (partner) {
                 try {
-                    const orderTotal =
-                        typeof order.get_total_with_tax === "function"
-                            ? order.get_total_with_tax()
-                            : order.amount_total || 0;
+                    // Valor efetivamente comprado a prazo: soma SÓ as linhas
+                    // pay_later (mesmo filtro de hasPayLater). O total da venda
+                    // inclui a parte paga à vista, que não consome o limite.
+                    const valorAPrazo = (order.payment_ids || [])
+                        .filter(
+                            (p) =>
+                                p.payment_method_id &&
+                                p.payment_method_id.type === "pay_later"
+                        )
+                        .reduce((sum, p) => sum + (p.amount || 0), 0);
 
                     // 1. UMA chamada ao seam com sudo: o caixa não tem os
                     //    grupos de contabilidade, e o método devolve só
@@ -93,7 +101,7 @@ patch(PaymentScreen.prototype, {
                     // 2. Pure helper: avalia limite e monta a mensagem
                     const result = _checkLimitePrazo(
                         partner,
-                        orderTotal,
+                        valorAPrazo,
                         limiteData
                     );
 
