@@ -45,7 +45,22 @@ class TestNfeValidacao(NfeTransferMixin, TransactionCase):
 
     # ── Pendências ───────────────────────────────────────────────────────────
     def test_pendencias_por_campo_e_por_item(self):
-        self.env.company.write({'x_cnpj': False, 'x_ie': False})
+        # Zera também o cadastro nativo: ele é a fonte primária do snapshot.
+        self.env.company.partner_id.write({
+            'vat': False,
+            'phone': False,
+            'email': False,
+            'street': False,
+            'street2': False,
+            'city': False,
+            'state_id': False,
+            'zip': False,
+            'l10n_br_isuf_code': False,
+        })
+        self.env.company.write({
+            'l10n_br_ie_code': False,
+            'l10n_br_im_code': False,
+        })
         picking = self._criar_transferencia()
         nota = self.env['nfe.documento']._nfe_obter_ou_criar(picking)
 

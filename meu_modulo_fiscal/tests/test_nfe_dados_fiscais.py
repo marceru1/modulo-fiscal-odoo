@@ -69,6 +69,40 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
         # CFOP comercial do produto não é sobrescrito.
         self.assertEqual(self.produto.x_cfop, '5102')
 
+    def test_snapshot_prefere_o_cadastro_nativo(self):
+        """Endereço/identificação nativos vencem o config legado."""
+        self._config_completa()
+        estado = self.env['res.country.state'].search([
+            ('code', '=', 'AM'),
+            ('country_id.code', '=', 'BR'),
+        ], limit=1)
+        self.assertTrue(estado, "Estado AM não encontrado")
+        self.env.company.partner_id.write({
+            'vat': '11222333000181',
+            'phone': '9230000000',
+            'email': 'nativo@teste.com',
+            'street_name': 'Rua Nativa',
+            'street_number': '123',
+            'street2': 'Bairro Nativo',
+            'city': 'Manaus',
+            'state_id': estado.id,
+            'zip': '69000000',
+        })
+        self.env.company.write({'l10n_br_ie_code': '111222333'})
+
+        nota = self._nota(self._criar_transferencia())
+
+        self.assertEqual(nota.emitente_cnpj, '11222333000181')
+        self.assertEqual(nota.emitente_ie, '111222333')
+        self.assertEqual(nota.emitente_telefone, '9230000000')
+        self.assertEqual(nota.emitente_email_fiscal, 'nativo@teste.com')
+        self.assertEqual(nota.emitente_logradouro, 'Rua Nativa')
+        self.assertEqual(nota.emitente_numero, '123')
+        self.assertEqual(nota.emitente_bairro, 'Bairro Nativo')
+        self.assertEqual(nota.emitente_municipio, 'Manaus')
+        self.assertEqual(nota.emitente_uf, '13')
+        self.assertEqual(nota.emitente_cep, '69000000')
+
     def test_snapshot_da_destinataria(self):
         self.filial.write({'x_cnpj': '11222333000144', 'x_ie': '999888777'})
         self._config_completa()
@@ -91,19 +125,24 @@ class TestNfeDadosFiscais(NfeTransferMixin, TransactionCase):
         config.write({
             'razao_social': 'LOJAS 20+ ROUPAS E ACESSORIOS LTDA',
             'nome_fantasia': 'LOJAS 20+',
-            'telefone': '9233334444',
-            'email_fiscal': 'fiscal@lojas20.com.br',
-            'inscricao_municipal': '123456',
             'cnae': '4781400',
             'iest': '053917464',
-            'isuf': '210220125',
         })
+        # Identificação/contato agora vêm do cadastro nativo.
+        self.env.company.partner_id.write({
+            'phone': '9233334444',
+            'email': 'fiscal@lojas20.com.br',
+            'l10n_br_isuf_code': '210220125',
+        })
+        self.env.company.write({'l10n_br_im_code': '123456'})
         config_filial = self._config_completa(self.filial)
         config_filial.write({
             'razao_social': 'LOJAS 20+ RIO PRETO',
             'ind_ie_dest': '9',
-            'telefone': '9235556666',
-            'email_fiscal': 'riopreto@lojas20.com.br',
+        })
+        self.filial.partner_id.write({
+            'phone': '9235556666',
+            'email': 'riopreto@lojas20.com.br',
         })
         nota = self._nota(self._criar_transferencia())
 

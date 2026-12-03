@@ -31,10 +31,12 @@
     <!--
         Aba NF-e (ticket 02, revisão 18/11 — DEC-010).
 
-        A aba edita o MESMO registro nfe.config da empresa (fonte única — o
-        menu Faturamento → NF-e → Configurações fiscais é atalho). Os campos
-        x_nfe_* são gravados no nfe.config pelo write de res.company: nada é
-        escrito na aba Fiscal NFC-e acima.
+        A aba edita os dados PRÓPRIOS da NF-e no nfe.config da empresa
+        (operação, CRT, indIEDest, CNAE, IEST, IBGE). Identificação e endereço
+        (CNPJ, IE, telefone, e-mail, IM, ISUF, logradouro, número, complemento,
+        bairro, município, UF, CEP) vêm do cadastro nativo — Informações gerais.
+        Os campos x_nfe_* legados continuam mapeados para o config, mas não
+        aparecem nesta aba.
     -->
     <record id="view_company_form_inherit_nfe" model="ir.ui.view">
         <field name="name">res.company.form.inherit.nfe</field>
@@ -46,39 +48,28 @@
                     <div class="alert alert-info" role="status">
                         Dados próprios da NF-e modelo 55 (emitida pelo middleware,
                         sem a Focus). Preencher a matriz e cada filial participante.
-                        Esta aba não altera o cadastro da aba Fiscal NFC-e.
+                        Endereço e identificação fiscal vêm de
+                        <strong>Informações gerais</strong>; esta aba não altera o
+                        cadastro da aba Fiscal NFC-e.
                     </div>
                     <group>
-                        <group string="Identificação fiscal">
+                        <group string="Identificação fiscal (própria da NF-e)">
                             <field name="x_nfe_razao_social"/>
                             <field name="x_nfe_nome_fantasia"/>
-                            <field name="x_nfe_cnpj"/>
-                            <field name="x_nfe_ie"/>
-                            <field name="x_nfe_telefone" class="o_force_ltr"/>
-                            <field name="x_nfe_email_fiscal" widget="email"/>
                         </group>
                         <group string="Regime e situação">
                             <field name="x_nfe_crt"/>
                             <field name="x_nfe_ind_ie_dest"/>
                         </group>
                     </group>
-                    <group string="Endereço fiscal">
-                        <group>
-                            <field name="x_nfe_logradouro" placeholder="Rua / Avenida, sem o número"/>
-                            <field name="x_nfe_numero"/>
-                            <field name="x_nfe_complemento"/>
-                            <field name="x_nfe_bairro"/>
-                        </group>
-                        <group>
-                            <field name="x_nfe_municipio"/>
-                            <field name="x_nfe_ibge_municipio"/>
-                            <field name="x_nfe_uf"/>
-                            <field name="x_nfe_cep"/>
-                            <div>
-                                <span class="text-muted">País: Brasil (código NF-e 1058),
-                                preenchido pelo sistema.</span>
-                            </div>
-                        </group>
+                    <div class="alert alert-info" role="status">
+                        <strong>Endereço, CNPJ, IE, telefone, e-mail, IM e ISUF</strong>
+                        são lidos do cadastro nativo da empresa
+                        (<strong>Informações gerais</strong> → Endereço/Contato).
+                        Não há mais preenchimento duplicado nesta aba.
+                    </div>
+                    <group string="Município (NF-e)">
+                        <field name="x_nfe_ibge_municipio"/>
                     </group>
                     <group string="Parâmetros da NF-e">
                         <group>
@@ -114,14 +105,8 @@
                     </group>
                     <separator string="Dados complementares (usar somente quando aplicáveis)"/>
                     <group>
-                        <group>
-                            <field name="x_nfe_inscricao_municipal"/>
-                            <field name="x_nfe_cnae"/>
-                        </group>
-                        <group>
-                            <field name="x_nfe_iest"/>
-                            <field name="x_nfe_isuf"/>
-                        </group>
+                        <field name="x_nfe_cnae"/>
+                        <field name="x_nfe_iest"/>
                     </group>
                     <div class="text-muted" role="status">
                         Salvar com dados incompletos é permitido: a validação da NF-e
