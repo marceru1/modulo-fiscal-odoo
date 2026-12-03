@@ -48,6 +48,7 @@
                     </group>
                     <group string="Destinatário e pagamento" invisible="not x_emitir_nfe">
                         <field name="x_nfe_filial_id"
+                               required="x_emitir_nfe"
                                readonly="state in ['cancel', 'done']"
                                options="{'no_create': True}"
                                domain="[('id', '!=', company_id)]"/>
