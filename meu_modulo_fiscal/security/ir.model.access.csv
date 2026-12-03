@@ -6,3 +6,10 @@ access_nfe_config,nfe.config,model_nfe_config,base.group_user,1,1,1,1
 access_nfe_documento,nfe.documento,model_nfe_documento,base.group_user,1,1,1,1
 access_nfe_documento_linha,nfe.documento.linha,model_nfe_documento_linha,base.group_user,1,1,1,1
 access_acessos_modelo,acessos.modelo,model_acessos_modelo,base.group_system,1,0,0,0
+access_pos_order_consulta_vendas,pos.order consulta de vendas,point_of_sale.model_pos_order,meu_modulo_fiscal.group_consulta_vendas,1,0,0,0
+access_pos_order_line_consulta_vendas,pos.order.line consulta de vendas,point_of_sale.model_pos_order_line,meu_modulo_fiscal.group_consulta_vendas,1,0,0,0
+access_pos_session_consulta_vendas,pos.session consulta de vendas,point_of_sale.model_pos_session,meu_modulo_fiscal.group_consulta_vendas,1,0,0,0
+access_pos_config_consulta_vendas,pos.config consulta de vendas,point_of_sale.model_pos_config,meu_modulo_fiscal.group_consulta_vendas,1,0,0,0
+access_pos_payment_consulta_vendas,pos.payment consulta de vendas,point_of_sale.model_pos_payment,meu_modulo_fiscal.group_consulta_vendas,1,0,0,0
+access_pos_payment_method_consulta_vendas,pos.payment.method consulta de vendas,point_of_sale.model_pos_payment_method,meu_modulo_fiscal.group_consulta_vendas,1,0,0,0
+access_report_pos_order_consulta_vendas,report.pos.order consulta de vendas,point_of_sale.model_report_pos_order,meu_modulo_fiscal.group_consulta_vendas,1,0,0,0

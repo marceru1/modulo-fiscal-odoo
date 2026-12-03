@@ -14,6 +14,9 @@
         'data/br.ncm.csv',
         # nfe-modelo-55: record rules da NF-e por empresa (sem grupos próprios).
         'security/nfe_security.xml',
+        # gestao-acessos-por-funcao: grupo próprio "Consulta de vendas"
+        # (antes do ACL CSV, que o referencia).
+        'security/acessos_grupos.xml',
         'security/ir.model.access.csv',
         # gestao-acessos-por-funcao: catálogo de modelos da consulta de acessos.
         'data/acessos_catalogo.xml',
