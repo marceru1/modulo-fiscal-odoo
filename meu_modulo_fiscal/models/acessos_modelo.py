@@ -54,6 +54,13 @@ class AcessosModelo(models.Model):
         string='Excluir', compute='_compute_concessoes',
     )
 
+    regras_globais = fields.Text(
+        string='Regras globais', compute='_compute_regras',
+    )
+    regras_grupo = fields.Text(
+        string='Regras de grupo', compute='_compute_regras',
+    )
+
     @api.depends('name')
     def _compute_instalado(self):
         for registro in self:
@@ -72,3 +79,11 @@ class AcessosModelo(models.Model):
                     campo,
                     servico._formatar_fontes(dados['operacoes'][operacao]),
                 )
+
+    @api.depends('name')
+    def _compute_regras(self):
+        servico = self.env['acessos.servico']
+        for registro in self:
+            dados = servico._regras_modelo(registro.name)
+            registro.regras_globais = servico._formatar_regras(dados['globais'])
+            registro.regras_grupo = servico._formatar_regras(dados['de_grupo'])

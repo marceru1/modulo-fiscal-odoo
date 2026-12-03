@@ -64,6 +64,16 @@
                         <field name="concessao_criar" readonly="1"/>
                         <field name="concessao_excluir" readonly="1"/>
                     </group>
+                    <group string="Regras de registro (ir.rule)">
+                        <div colspan="2" class="text-muted">
+                            Conceder leitura no modelo (ACL) não significa ler
+                            todos os registros: as regras abaixo limitam quais
+                            registros são acessíveis. O domínio é exibido como
+                            está, sem tradução.
+                        </div>
+                        <field name="regras_globais" readonly="1"/>
+                        <field name="regras_grupo" readonly="1"/>
+                    </group>
                 </sheet>
             </form>
         </field>

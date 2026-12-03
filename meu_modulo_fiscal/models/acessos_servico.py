@@ -169,6 +169,73 @@ class AcessosServico(models.AbstractModel):
             ))
         return {'modelo': modelo, 'operacoes': operacoes}
 
+    # ── Regras de registro (separadas das ACLs) ──────────────────────────────
+    @api.model
+    def regras_do_modelo(self, modelo):
+        """``ir.rule`` do modelo separadas em globais e de grupo.
+
+        O domínio é devolvido como está (``domain_force``), sem tradução para
+        linguagem natural: uma regra arbitrária simplificada induziria a erro
+        (DEC-005). Regras inativas aparecem marcadas, mas não são equiparadas
+        às ACLs — são estrutura distinta.
+        """
+        self._exigir_administracao_acessos()
+        return self._regras_modelo(modelo)
+
+    @api.model
+    def _regras_modelo(self, modelo):
+        regras = self.env['ir.rule'].with_context(active_test=False).search([
+            ('model_id.model', '=', modelo),
+        ], order='global desc, name, id')
+
+        rotulos_perm = (
+            ('read', _('Consultar')),
+            ('write', _('Editar')),
+            ('create', _('Criar')),
+            ('unlink', _('Excluir')),
+        )
+        resultado = {'modelo': modelo, 'globais': [], 'de_grupo': []}
+        for regra in regras:
+            dados = {
+                'id': regra.id,
+                'name': regra.name,
+                'ativo': regra.active,
+                'domain_force': regra.domain_force or '',
+                'operacoes': [
+                    rotulo for campo, rotulo in rotulos_perm
+                    if getattr(regra, f'perm_{campo}')
+                ],
+                'grupo_ids': regra.groups.ids,
+                'grupos': [
+                    grupo.full_name or grupo.name for grupo in regra.groups
+                ],
+            }
+            # 'global' é palavra reservada do Python: lida via item/getattr.
+            chave = 'globais' if regra['global'] else 'de_grupo'
+            resultado[chave].append(dados)
+        return resultado
+
+    @api.model
+    def _formatar_regras(self, regras):
+        """Texto de uma seção de regras (global ou de grupo)."""
+        if not regras:
+            return _('Nenhuma regra de registro neste modelo.')
+        blocos = []
+        for regra in regras:
+            linhas = [
+                _(
+                    'Regra: %(nome)s (%(estado)s)',
+                    nome=regra['name'],
+                    estado=_('ativa') if regra['ativo'] else _('inativa'),
+                ),
+            ]
+            if regra['grupos']:
+                linhas.append(_('Grupos: %s', ', '.join(regra['grupos'])))
+            linhas.append(_('Operações: %s', ', '.join(regra['operacoes'])))
+            linhas.append(_('Domínio: %s', regra['domain_force']))
+            blocos.append('\n'.join(linhas))
+        return '\n\n'.join(blocos)
+
     @api.model
     def _formatar_fontes(self, fontes):
         """Texto de uma operação: uma fonte por linha (grupo/herdado/sem grupo)."""

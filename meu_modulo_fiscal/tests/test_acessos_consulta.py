@@ -123,3 +123,61 @@ class TestAcessosConsulta(TransactionCase):
         )
         self.assertIn('Grupo:', texto)
         self.assertIn('Herdado:', texto)
+
+    # ── Regras de registro (ticket 03) ───────────────────────────────────────
+    def _regras(self, modelo):
+        return self._servico().regras_do_modelo(modelo)
+
+    def _criar_regra(self, modelo_xmlid, nome, grupos=None, ativo=True):
+        return self.env['ir.rule'].create({
+            'name': nome,
+            'model_id': self.env.ref(modelo_xmlid).id,
+            'domain_force': "[('id', '!=', 0)]",
+            'groups': [(6, 0, [grupo.id for grupo in grupos or []])],
+            'active': ativo,
+        })
+
+    def test_regra_global_do_modelo_fiscal(self):
+        dados = self._regras('nfe.documento')
+        regra = next(
+            (r for r in dados['globais'] if r['name'] == 'NF-e: notas fiscais por empresa emitente'),
+            None,
+        )
+        self.assertIsNotNone(regra)
+        self.assertEqual(regra['grupo_ids'], [])
+        self.assertIn('company_id', regra['domain_force'])
+
+    def test_regra_de_grupo_e_separada_das_globais(self):
+        self._criar_regra(
+            'meu_modulo_fiscal.model_br_ncm', 'Regra só do grupo',
+            grupos=[self.grupo_user],
+        )
+        dados = self._regras('br.ncm')
+
+        self.assertTrue(dados['de_grupo'])
+        regra = next(r for r in dados['de_grupo'] if r['name'] == 'Regra só do grupo')
+        self.assertEqual(regra['grupo_ids'], [self.grupo_user.id])
+        self.assertNotIn('Regra só do grupo', [r['name'] for r in dados['globais']])
+
+    def test_regra_inativa_aparece_marcada(self):
+        self._criar_regra(
+            'meu_modulo_fiscal.model_br_ncm', 'Regra desligada', ativo=False,
+        )
+        regra = next(
+            r for r in self._regras('br.ncm')['globais']
+            if r['name'] == 'Regra desligada'
+        )
+        self.assertFalse(regra['ativo'])
+
+    def test_modelo_sem_regras(self):
+        dados = self._regras('br.ncm')
+        self.assertEqual(dados['globais'], [])
+        self.assertEqual(dados['de_grupo'], [])
+
+    def test_regras_nao_se_misturam_com_acls(self):
+        regras = self._regras('pos.order')
+        acls = self._servico().concessoes_do_modelo('pos.order')
+
+        self.assertEqual(set(regras), {'modelo', 'globais', 'de_grupo'})
+        self.assertEqual(set(acls), {'modelo', 'operacoes'})
+        self.assertNotIn('operacoes', regras)
