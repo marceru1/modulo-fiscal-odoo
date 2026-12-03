@@ -6,3 +6,4 @@ access_nfe_config,nfe.config,model_nfe_config,base.group_user,1,1,1,1
 access_nfe_documento,nfe.documento,model_nfe_documento,base.group_user,1,1,1,1
 access_nfe_documento_linha,nfe.documento.linha,model_nfe_documento_linha,base.group_user,1,1,1,1
 access_acessos_modelo,acessos.modelo,model_acessos_modelo,base.group_system,1,0,0,0
+access_acessos_consulta_pessoa,acessos.consulta.pessoa,model_acessos_consulta_pessoa,base.group_system,1,1,1,1

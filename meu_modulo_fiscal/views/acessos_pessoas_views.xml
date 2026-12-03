@@ -8,6 +8,8 @@
         <field name="model">res.users</field>
         <field name="arch" type="xml">
             <list create="false" edit="false" delete="false" import="false">
+                <button name="action_acessos_consulta_pessoa" type="object"
+                        icon="fa-search" title="Consulta de acessos"/>
                 <field name="name"/>
                 <field name="login"/>
                 <field name="groups_id" widget="many2many_tags" readonly="1"/>

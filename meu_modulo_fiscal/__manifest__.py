@@ -57,6 +57,7 @@
         # gestao-acessos-por-funcao: menu Acessos + lista Pessoas (leitura).
         'views/acessos_pessoas_views.xml',
         'views/acessos_consulta_views.xml',
+        'views/acessos_consulta_pessoa_views.xml',
         # nfe-modelo-55: filial destinatária na transferência de estoque
         # (origem da NF-e modelo 55).
         'views/stock_picking_nfe_views.xml',
