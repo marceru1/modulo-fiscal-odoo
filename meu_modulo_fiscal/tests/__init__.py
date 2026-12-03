@@ -27,3 +27,4 @@ from . import test_nfe_divergencia
 
 # Gestão de acessos por função.
 from . import test_acessos_guarda
+from . import test_acessos_consulta

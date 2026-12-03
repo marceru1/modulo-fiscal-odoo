@@ -67,3 +67,123 @@ class AcessosServico(models.AbstractModel):
             'grupo_ids': usuario.groups_id.ids,
             'empresa_ids': usuario.company_ids.ids,
         } for usuario in usuarios]
+
+    # ── Consulta de acessos por modelo (ACLs e fontes) ───────────────────────
+    OPERACOES = ('read', 'write', 'create', 'unlink')
+
+    @api.model
+    def listar_catalogo(self, area=None):
+        """Modelos do catálogo (opcionalmente filtrados por área)."""
+        self._exigir_administracao_acessos()
+        dominio = [('area', '=', area)] if area else []
+        modelos = self.env['acessos.modelo'].search(dominio, order='area, name')
+        return [{
+            'id': modelo.id,
+            'name': modelo.name,
+            'descricao': modelo.descricao,
+            'area': modelo.area,
+            'instalado': modelo.instalado,
+        } for modelo in modelos]
+
+    @api.model
+    def concessoes_do_modelo(self, modelo):
+        """ACLs por operação para um modelo, com as fontes de cada concessão.
+
+        Fonte é o grupo que tem a ACL (direto) e os grupos que o herdam por
+        ``implied_ids`` (herdado). ACLs sem grupo são listadas como fonte
+        própria — nunca omitidas, porque também concedem acesso (DEC-005).
+        """
+        self._exigir_administracao_acessos()
+        return self._concessoes_modelo(modelo)
+
+    @api.model
+    def _concessoes_modelo(self, modelo):
+        acls = self.env['ir.model.access'].search([
+            ('model_id.model', '=', modelo),
+            ('active', '=', True),
+        ])
+        grupos = self.env['res.groups'].search([])
+        implicados = {
+            grupo.id: set(grupo.trans_implied_ids.ids) for grupo in grupos
+        }
+
+        operacoes = {operacao: [] for operacao in self.OPERACOES}
+        vistas = set()
+
+        def registrar(operacao, fonte):
+            chave = (
+                operacao, fonte['tipo'], fonte['grupo_id'],
+                fonte['via_grupo_id'], fonte['acl_id'],
+            )
+            if chave not in vistas:
+                vistas.add(chave)
+                operacoes[operacao].append(fonte)
+
+        for acl in acls:
+            if acl.group_id:
+                grupo = acl.group_id
+                grupo_nome = grupo.full_name or grupo.name
+                fonte_direta = {
+                    'tipo': 'grupo',
+                    'acl_id': acl.id,
+                    'acl_name': acl.name,
+                    'grupo_id': grupo.id,
+                    'grupo_nome': grupo_nome,
+                    'via_grupo_id': False,
+                    'via_grupo_nome': False,
+                }
+                herdagens = [
+                    {
+                        'tipo': 'herdado',
+                        'acl_id': acl.id,
+                        'acl_name': acl.name,
+                        'grupo_id': grupo.id,
+                        'grupo_nome': grupo_nome,
+                        'via_grupo_id': herdeiro.id,
+                        'via_grupo_nome': herdeiro.full_name or herdeiro.name,
+                    }
+                    for herdeiro in grupos
+                    if grupo.id in implicados[herdeiro.id]
+                ]
+                fontes = [fonte_direta] + herdagens
+            else:
+                fontes = [{
+                    'tipo': 'sem_grupo',
+                    'acl_id': acl.id,
+                    'acl_name': acl.name,
+                    'grupo_id': False,
+                    'grupo_nome': False,
+                    'via_grupo_id': False,
+                    'via_grupo_nome': False,
+                }]
+
+            for operacao in self.OPERACOES:
+                if getattr(acl, f'perm_{operacao}'):
+                    for fonte in fontes:
+                        registrar(operacao, fonte)
+
+        for operacao, fontes in operacoes.items():
+            fontes.sort(key=lambda f: (
+                f['tipo'], f['grupo_nome'] or '', f['via_grupo_nome'] or '',
+                f['acl_name'],
+            ))
+        return {'modelo': modelo, 'operacoes': operacoes}
+
+    @api.model
+    def _formatar_fontes(self, fontes):
+        """Texto de uma operação: uma fonte por linha (grupo/herdado/sem grupo)."""
+        if not fontes:
+            return _('Nenhuma ACL ativa concede esta operação.')
+        linhas = []
+        for fonte in fontes:
+            if fonte['tipo'] == 'grupo':
+                linhas.append(_('Grupo: %s', fonte['grupo_nome']))
+            elif fonte['tipo'] == 'herdado':
+                linhas.append(_(
+                    'Herdado: %(via)s (por herdar %(grupo)s)',
+                    via=fonte['via_grupo_nome'],
+                    grupo=fonte['grupo_nome'],
+                ))
+            else:
+                linhas.append(_('ACL sem grupo: %s', fonte['acl_name']))
+        return '\n'.join(linhas)

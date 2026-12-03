@@ -22,4 +22,6 @@ from . import nfe_documento
 
 # Gestão de acessos por função (consulta, perfis e histórico).
 from . import acessos_servico
+from . import acessos_mixin
+from . import acessos_modelo
 from . import acessos_menu

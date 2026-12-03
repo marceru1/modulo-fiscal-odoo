@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Consulta de acessos por modelo: ACLs e suas fontes (ticket 02). -->
+
+    <record id="view_acessos_modelo_list" model="ir.ui.view">
+        <field name="name">acessos.modelo.list</field>
+        <field name="model">acessos.modelo</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false" delete="false" import="false">
+                <field name="name"/>
+                <field name="descricao"/>
+                <field name="area"/>
+                <field name="instalado" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_acessos_modelo_search" model="ir.ui.view">
+        <field name="name">acessos.modelo.search</field>
+        <field name="model">acessos.modelo</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="descricao"/>
+                <filter name="area_pdv" string="PDV" domain="[('area', '=', 'pdv')]"/>
+                <filter name="area_estoque" string="Estoque" domain="[('area', '=', 'estoque')]"/>
+                <filter name="area_vendas" string="Vendas" domain="[('area', '=', 'vendas')]"/>
+                <filter name="area_fiscal" string="Fiscal" domain="[('area', '=', 'fiscal')]"/>
+                <filter name="area_contatos" string="Contatos" domain="[('area', '=', 'contatos')]"/>
+                <filter name="area_produto" string="Produto" domain="[('area', '=', 'produto')]"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="group_area" string="Área" context="{'group_by': 'area'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_acessos_modelo_form" model="ir.ui.view">
+        <field name="name">acessos.modelo.form</field>
+        <field name="model">acessos.modelo</field>
+        <field name="arch" type="xml">
+            <form create="false" edit="false" delete="false">
+                <sheet>
+                    <div class="alert alert-info" role="alert">
+                        <strong>Limite desta consulta:</strong>
+                        as concessões abaixo vêm das ACLs nativas do Odoo.
+                        Elas não provam que toda ação de negócio é permitida:
+                        campos, métodos e fluxos personalizados podem ter
+                        verificações próprias ou usar <code>sudo()</code>.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="descricao"/>
+                        </group>
+                        <group>
+                            <field name="area"/>
+                            <field name="instalado"/>
+                        </group>
+                    </group>
+                    <group string="Concessões ao modelo (ACL)">
+                        <field name="concessao_ler" readonly="1"/>
+                        <field name="concessao_editar" readonly="1"/>
+                        <field name="concessao_criar" readonly="1"/>
+                        <field name="concessao_excluir" readonly="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_acessos_consulta" model="ir.actions.act_window">
+        <field name="name">Consulta de acessos</field>
+        <field name="res_model">acessos.modelo</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Nenhum modelo no catálogo
+            </p>
+            <p>
+                A consulta mostra as ACLs por modelo, as fontes de cada
+                concessão (grupo direto, grupo herdado e ACL sem grupo) e não
+                prova que toda ação de negócio é permitida.
+            </p>
+        </field>
+    </record>
+
+    <menuitem id="menu_acessos_consulta"
+              name="Consulta de acessos"
+              sequence="20"
+              parent="menu_acessos_root"
+              action="action_acessos_consulta"
+              groups="base.group_system"/>
+</odoo>

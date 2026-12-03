@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Catálogo inicial da consulta de acessos (decisão 4).
+         Apenas referência ao modelo real e à área; nenhuma permissão é
+         copiada para cá. Editável por código (noupdate=0) — upgrades
+         sincronizam descrição/área sem tocar em nenhum acesso. -->
+    <data>
+        <record id="modelo_pos_order" model="acessos.modelo">
+            <field name="name">pos.order</field>
+            <field name="descricao">Pedidos do PDV</field>
+            <field name="area">pdv</field>
+        </record>
+        <record id="modelo_pos_session" model="acessos.modelo">
+            <field name="name">pos.session</field>
+            <field name="descricao">Sessões do PDV</field>
+            <field name="area">pdv</field>
+        </record>
+        <record id="modelo_pos_config" model="acessos.modelo">
+            <field name="name">pos.config</field>
+            <field name="descricao">Caixas do PDV</field>
+            <field name="area">pdv</field>
+        </record>
+        <record id="modelo_pos_payment_method" model="acessos.modelo">
+            <field name="name">pos.payment.method</field>
+            <field name="descricao">Formas de pagamento do PDV</field>
+            <field name="area">pdv</field>
+        </record>
+
+        <record id="modelo_stock_picking" model="acessos.modelo">
+            <field name="name">stock.picking</field>
+            <field name="descricao">Transferências de estoque</field>
+            <field name="area">estoque</field>
+        </record>
+        <record id="modelo_stock_move" model="acessos.modelo">
+            <field name="name">stock.move</field>
+            <field name="descricao">Movimentações de estoque</field>
+            <field name="area">estoque</field>
+        </record>
+        <record id="modelo_stock_quant" model="acessos.modelo">
+            <field name="name">stock.quant</field>
+            <field name="descricao">Quantidades em estoque</field>
+            <field name="area">estoque</field>
+        </record>
+
+        <record id="modelo_sale_order" model="acessos.modelo">
+            <field name="name">sale.order</field>
+            <field name="descricao">Pedidos de venda</field>
+            <field name="area">vendas</field>
+        </record>
+
+        <record id="modelo_nfe_config" model="acessos.modelo">
+            <field name="name">nfe.config</field>
+            <field name="descricao">Configuração fiscal da empresa</field>
+            <field name="area">fiscal</field>
+        </record>
+        <record id="modelo_nfe_documento" model="acessos.modelo">
+            <field name="name">nfe.documento</field>
+            <field name="descricao">Notas fiscais (NF-e)</field>
+            <field name="area">fiscal</field>
+        </record>
+        <record id="modelo_nfe_documento_linha" model="acessos.modelo">
+            <field name="name">nfe.documento.linha</field>
+            <field name="descricao">Itens da nota fiscal</field>
+            <field name="area">fiscal</field>
+        </record>
+        <record id="modelo_br_ncm" model="acessos.modelo">
+            <field name="name">br.ncm</field>
+            <field name="descricao">Cadastro de NCM</field>
+            <field name="area">fiscal</field>
+        </record>
+        <record id="modelo_x_prazo_movimentacao" model="acessos.modelo">
+            <field name="name">x.prazo.movimentacao</field>
+            <field name="descricao">Movimentações a prazo</field>
+            <field name="area">fiscal</field>
+        </record>
+
+        <record id="modelo_res_partner" model="acessos.modelo">
+            <field name="name">res.partner</field>
+            <field name="descricao">Contatos</field>
+            <field name="area">contatos</field>
+        </record>
+
+        <record id="modelo_product_template" model="acessos.modelo">
+            <field name="name">product.template</field>
+            <field name="descricao">Produtos</field>
+            <field name="area">produto</field>
+        </record>
+        <record id="modelo_product_product" model="acessos.modelo">
+            <field name="name">product.product</field>
+            <field name="descricao">Variantes de produto</field>
+            <field name="area">produto</field>
+        </record>
+    </data>
+</odoo>

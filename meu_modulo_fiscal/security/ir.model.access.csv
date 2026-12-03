@@ -5,3 +5,4 @@ access_x_label_line_user,access_x_label_line_user,model_x_label_line,base.group_
 access_nfe_config,nfe.config,model_nfe_config,base.group_user,1,1,1,1
 access_nfe_documento,nfe.documento,model_nfe_documento,base.group_user,1,1,1,1
 access_nfe_documento_linha,nfe.documento.linha,model_nfe_documento_linha,base.group_user,1,1,1,1
+access_acessos_modelo,acessos.modelo,model_acessos_modelo,base.group_system,1,0,0,0
