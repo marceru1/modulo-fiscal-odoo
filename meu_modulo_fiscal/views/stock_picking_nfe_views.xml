@@ -38,13 +38,15 @@
                     </div>
                 </button>
             </xpath>
-            <xpath expr="//page[@name='extra']//group[@name='other_infos']" position="inside">
+            <xpath expr="//page[@name='extra']" position="inside">
                 <group string="NF-e" name="nfe_group" invisible="picking_type_code != 'internal'">
-                    <field name="x_emitir_nfe"/>
-                    <group invisible="not x_emitir_nfe">
+                    <field name="x_emitir_nfe" colspan="2"/>
+                    <group string="Operação" invisible="not x_emitir_nfe">
                         <field name="x_nfe_tipo_operacao"/>
                         <field name="x_nfe_cfop" placeholder="5152"/>
                         <field name="x_nfe_natureza_operacao"/>
+                    </group>
+                    <group string="Destinatário e pagamento" invisible="not x_emitir_nfe">
                         <field name="x_nfe_filial_id"
                                readonly="state in ['cancel', 'done']"
                                options="{'no_create': True}"
