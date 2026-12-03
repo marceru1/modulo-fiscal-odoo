@@ -49,7 +49,7 @@
                     <group string="Destinatário e pagamento" invisible="not x_emitir_nfe">
                         <field name="x_nfe_filial_id"
                                required="x_emitir_nfe"
-                               readonly="state in ['cancel', 'done']"
+                               readonly="state == 'cancel' or x_nfe_documento_id"
                                options="{'no_create': True}"
                                domain="[('id', '!=', company_id)]"/>
                         <field name="x_nfe_forma_pagamento"/>
