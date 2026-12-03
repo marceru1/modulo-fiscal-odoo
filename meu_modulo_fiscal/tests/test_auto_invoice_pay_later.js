@@ -99,11 +99,23 @@ const baseMock = {
 Object.setPrototypeOf(patchObj, baseMock);
 
 // ── Helpers de mock ─────────────────────────────────────────────────────────
-function makeOrder({ hasPayLater = true, total = 11, partner = null } = {}) {
+function makeOrder({ hasPayLater = true, total = 11, partner = null, payments = null } = {}) {
+    // payments: [{ type: "cash" | "pay_later", amount }]
+    // Quando omitido, assume uma única linha com o total inteiro (mantém os
+    // casos históricos). O limite a prazo deve olhar SÓ as linhas pay_later.
+    const paymentIds = payments
+        ? payments.map((p) => ({
+              amount: p.amount,
+              payment_method_id: { type: p.type },
+          }))
+        : [
+              {
+                  amount: total,
+                  payment_method_id: { type: hasPayLater ? "pay_later" : "cash" },
+              },
+          ];
     const order = {
-        payment_ids: hasPayLater
-            ? [{ payment_method_id: { type: "pay_later" } }]
-            : [{ payment_method_id: { type: "cash" } }],
+        payment_ids: paymentIds,
         amount_total: total,
         get_total_with_tax: () => total,
         get_partner: () => partner,
@@ -337,6 +349,78 @@ async function main() {
         );
         assert.strictEqual(ctx.__superCalled, true, "ok com limite do contato avança");
         console.log("✓ E2: uma única chamada ao seam do contato, sem searchRead");
+    }
+
+    // ── Grupo G: o limite olha o valor a prazo (pay_later), não o total ──────
+
+    // G1 (o bug): 28 total = 5 dinheiro + 23 pay_later, limite 23, credit 0
+    // → cabe no limite (23 <= 23) e DEVE validar.
+    {
+        askResult = true;
+        const order = makeOrder({
+            total: 28,
+            partner: { id: 7, name: "G" },
+            payments: [
+                { type: "cash", amount: 5 },
+                { type: "pay_later", amount: 23 },
+            ],
+        });
+        const ctx = makeThis({ order });
+        ctx.env.services.orm.call = () => Promise.resolve({ credit: 0, credit_limit: 23 });
+        await runValidate(ctx);
+        assert.strictEqual(
+            ctx.__superCalled,
+            true,
+            "o valor a prazo (23) cabe no limite (23) — super.validateOrder deve rodar"
+        );
+        assert.strictEqual(order.__setToInvoice, true, "venda a prazo válida marca to_invoice=true");
+        assert.strictEqual(lastAskProps, null, "não deve abrir modal de limite");
+        console.log("✓ G1: total 28 com 23 em pay_later e limite 23 → valida (bug corrigido)");
+    }
+
+    // G2 (guarda): pay_later 24, limite 23, credit 0 → continua excedido.
+    {
+        askResult = true;
+        const order = makeOrder({
+            total: 28,
+            partner: { id: 7, name: "G" },
+            payments: [
+                { type: "cash", amount: 4 },
+                { type: "pay_later", amount: 24 },
+            ],
+        });
+        const ctx = makeThis({ order });
+        ctx.env.services.orm.call = () => Promise.resolve({ credit: 0, credit_limit: 23 });
+        await runValidate(ctx);
+        assert.strictEqual(ctx.__superCalled, false, "pay_later 24 > limite 23 deve BLOQUEAR");
+        assert.strictEqual(order.__setToInvoice, false, "excedido não marca to_invoice");
+        assert(lastAskProps, "deve abrir modal de excedido");
+        assert.strictEqual(lastAskProps.title, "⚠️ Limite a Prazo Excedido");
+        assert(
+            /24\.00/.test(lastAskProps.body || ""),
+            "mensagem cita o valor a prazo (24.00), não o total da venda (28.00)"
+        );
+        console.log("✓ G2: pay_later 24 com limite 23 → continua HARD BLOCK");
+    }
+
+    // G3: credit 5 do contato + pay_later 23, limite 23 → excedido (credit conta).
+    {
+        askResult = true;
+        const order = makeOrder({
+            total: 28,
+            partner: { id: 8, name: "H" },
+            payments: [
+                { type: "cash", amount: 5 },
+                { type: "pay_later", amount: 23 },
+            ],
+        });
+        const ctx = makeThis({ order });
+        ctx.env.services.orm.call = () => Promise.resolve({ credit: 5, credit_limit: 23 });
+        await runValidate(ctx);
+        assert.strictEqual(ctx.__superCalled, false, "credit 5 + pay_later 23 > limite 23 → BLOCK");
+        assert.strictEqual(order.__setToInvoice, false, "excedido não marca to_invoice");
+        assert.strictEqual(lastAskProps.title, "⚠️ Limite a Prazo Excedido");
+        console.log("✓ G3: credit 5 + pay_later 23 com limite 23 → excedido");
     }
 
     // ── Grupo F: contrato do manifest ────────────────────────────────────────
