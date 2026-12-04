@@ -163,6 +163,31 @@ class TestAcessosGrupoConsultaVendas(TransactionCase):
         with self.assertRaises(AccessError):
             self._consultar(self.sem_grupo, [self.caixa_a.id])
 
+    # ── Navegação ────────────────────────────────────────────────────────────
+    def _menus_visiveis(self, usuario):
+        # Mesmo caminho do cliente web: search em ir.ui.menu passa por
+        # _filter_visible_menus (grupos do usuário).
+        return set(self.env['ir.ui.menu'].with_user(usuario).search([]).ids)
+
+    def test_menu_da_consulta_visivel_para_o_grupo(self):
+        menus = self._menus_visiveis(self.usuario)
+        for xmlid in (
+            'menu_consulta_vendas_perfil',
+            'menu_consulta_vendas_perfil_dia',
+            'menu_consulta_vendas_perfil_analise',
+        ):
+            with self.subTest(menu=xmlid):
+                self.assertIn(
+                    self.env.ref('meu_modulo_fiscal.' + xmlid).id, menus
+                )
+
+    def test_menu_da_consulta_oculto_sem_o_grupo(self):
+        menus = self._menus_visiveis(self.sem_grupo)
+        self.assertNotIn(
+            self.env.ref('meu_modulo_fiscal.menu_consulta_vendas_perfil').id,
+            menus,
+        )
+
     # ── Install/upgrade seguro ───────────────────────────────────────────────
     def test_grupo_criado_sem_atribuicao_nem_heranca(self):
         # Install/upgrade cria o grupo sem atribuí-lo a ninguém: o único

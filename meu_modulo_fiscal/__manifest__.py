@@ -20,6 +20,9 @@
         'security/ir.model.access.csv',
         # gestao-acessos-por-funcao: catálogo de modelos da consulta de acessos.
         'data/acessos_catalogo.xml',
+        # gestao-acessos-por-funcao: matriz seed de perfis (noupdate=1 —
+        # upgrade não sobrescreve edições do painel; não aplica a ninguém).
+        'data/acessos_perfis_seed.xml',
         # etiquetas-produto-impressao: paperformats, reports e templates QWeb
         # antes das views — a view do wizard referencia a action registrada aqui.
         'report/etiquetas_reports.xml',
@@ -60,6 +63,10 @@
         # gestao-acessos-por-funcao: menu Acessos + lista Pessoas (leitura).
         'views/acessos_pessoas_views.xml',
         'views/acessos_consulta_views.xml',
+        'views/acessos_perfis_views.xml',
+        # navegação do perfil "Consulta de vendas" (mesmas actions da
+        # consulta existente, fora da raiz do PDV).
+        'views/acessos_consulta_vendas_menu_views.xml',
         # nfe-modelo-55: filial destinatária na transferência de estoque
         # (origem da NF-e modelo 55).
         'views/stock_picking_nfe_views.xml',

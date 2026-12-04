@@ -24,4 +24,5 @@ from . import nfe_documento
 from . import acessos_servico
 from . import acessos_mixin
 from . import acessos_modelo
+from . import acessos_perfil
 from . import acessos_menu

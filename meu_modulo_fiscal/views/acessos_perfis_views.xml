@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Perfis: conjuntos nomeados de grupos nativos (ticket 06).
+         Lista/form nativos; a aplicação às pessoas e a prévia ficam nos
+         tickets seguintes. Nada aqui anuncia a Área CEO (DEC-009). -->
+
+    <record id="view_acessos_perfil_list" model="ir.ui.view">
+        <field name="name">acessos.perfil.list</field>
+        <field name="model">acessos.perfil</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="descricao"/>
+                <field name="groups_ids" widget="many2many_tags"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_acessos_perfil_search" model="ir.ui.view">
+        <field name="name">acessos.perfil.search</field>
+        <field name="model">acessos.perfil</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="groups_ids"/>
+                <filter name="arquivados" string="Arquivados"
+                        domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_acessos_perfil_form" model="ir.ui.view">
+        <field name="name">acessos.perfil.form</field>
+        <field name="model">acessos.perfil</field>
+        <field name="arch" type="xml">
+            <form>
+                <widget name="web_ribbon" title="Arquivado"
+                        bg_color="text-bg-danger" invisible="active"/>
+                <sheet>
+                    <div class="alert alert-info" role="alert">
+                        O perfil apenas agrupa grupos nativos do Odoo. As
+                        permissões dos grupos se somam e o perfil
+                        <strong>não revoga</strong> acessos concedidos por
+                        outra fonte. Arquivar um perfil não retira acessos já
+                        aplicados.
+                    </div>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name"
+                                   placeholder="Ex.: Operação de caixa"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <field name="descricao"/>
+                    </group>
+                    <group string="Grupos nativos do perfil">
+                        <field name="groups_ids" widget="many2many_tags"
+                               options="{'no_create': True}"/>
+                    </group>
+                    <group string="Concessões previstas (ACL)">
+                        <div colspan="2" class="text-muted">
+                            Operações que estes grupos concedem, por modelo do
+                            <strong>catálogo da consulta de acessos</strong>,
+                            incluindo grupos herdados. Modelos fora do
+                            catálogo (ex.: relatórios) e ACLs sem grupo
+                            (valem para todos) não aparecem; regras de
+                            registro também não.
+                        </div>
+                        <field name="concessoes_previstas" readonly="1"
+                               nolabel="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_acessos_perfis" model="ir.actions.act_window">
+        <field name="name">Perfis</field>
+        <field name="res_model">acessos.perfil</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Nenhum perfil cadastrado
+            </p>
+            <p>
+                Um perfil é um conjunto nomeado de grupos nativos. Ele não
+                cria permissões próprias: as permissões continuam vindo dos
+                grupos do Odoo e se somam.
+            </p>
+        </field>
+    </record>
+
+    <menuitem id="menu_acessos_perfis"
+              name="Perfis"
+              sequence="15"
+              parent="menu_acessos_root"
+              action="action_acessos_perfis"
+              groups="base.group_system"/>
+</odoo>
