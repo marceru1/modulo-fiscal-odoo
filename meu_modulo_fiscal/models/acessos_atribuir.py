@@ -84,6 +84,35 @@ class AcessosAtribuirPerfil(models.TransientModel):
 class ResUsers(models.Model):
     _inherit = 'res.users'
 
+    acessos_perfis_resumo = fields.Char(
+        string='Perfis', compute='_compute_acessos_perfis_resumo',
+        help='Perfis aplicados pela ferramenta. "(desatualizado)" indica que '
+             'a definição do perfil mudou e a pessoa ainda não foi reaplicada.',
+    )
+
+    def _compute_acessos_perfis_resumo(self):
+        """Resumo dos perfis aplicados; vazio para quem não administra.
+
+        Sem ``@api.depends``: o valor é lido na hora (os vínculos são um
+        modelo à parte) e nunca expõe dados de acesso a quem não é a conta
+        técnica — nesse caso devolve string vazia, sem tocar nos vínculos.
+        """
+        autorizado = self.env['acessos.servico']._eh_conta_tecnica()
+        for usuario in self:
+            if not autorizado:
+                usuario.acessos_perfis_resumo = ''
+                continue
+            vinculos = self.env['acessos.vinculo'].search([
+                ('usuario_id', '=', usuario.id),
+            ])
+            itens = []
+            for vinculo in vinculos:
+                nome = vinculo.perfil_id.name
+                if vinculo.desatualizado:
+                    nome = '%s %s' % (nome, _('(desatualizado)'))
+                itens.append(nome)
+            usuario.acessos_perfis_resumo = ', '.join(itens)
+
     def action_acessos_atribuir_perfis(self):
         """Abre a prévia de atribuição/retirada/troca de perfis desta pessoa."""
         self.ensure_one()

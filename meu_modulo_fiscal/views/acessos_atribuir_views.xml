@@ -32,6 +32,9 @@
                 <footer>
                     <button name="action_previsualizar" string="Ver prévia"
                             type="object" class="btn-primary"/>
+                    <button name="action_aplicar" string="Aplicar"
+                            type="object" class="btn-primary"
+                            invisible="not assinatura"/>
                     <button string="Fechar" special="cancel"
                             class="btn-secondary"/>
                 </footer>

@@ -32,3 +32,4 @@ from . import test_acessos_pessoa
 from . import test_acessos_grupo_consulta_vendas
 from . import test_acessos_perfis
 from . import test_acessos_previa
+from . import test_acessos_aplicacao

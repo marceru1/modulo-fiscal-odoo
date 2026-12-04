@@ -861,6 +861,33 @@ class AcessosServico(models.AbstractModel):
         )
 
     @api.model
+    def _registrar_historico(self, usuario, plano, tipo, antes_ids,
+                             depois_ids):
+        """Grava a entrada do histórico (mesma transação da aplicação)."""
+        grupos = self.env['res.groups'].with_context(active_test=False)
+
+        def nomes(ids):
+            return '\n'.join(
+                self._nome_grupo(grupo) for grupo in grupos.browse(sorted(ids))
+            )
+
+        return self.env['acessos.historico'].create({
+            'usuario_id': usuario.id,
+            'perfil_ids': [Command.set(
+                sorted(set(plano['atribuir_ids']) | set(plano['retirar_ids']))
+            )],
+            'tipo': tipo,
+            'resumo': self._resumo_operacao(
+                tipo, plano['atribuir_ids'], plano['retirar_ids'],
+            ),
+            'grupos_adicionados': nomes(depois_ids - antes_ids),
+            'grupos_removidos': nomes(antes_ids - depois_ids),
+            'antes': nomes(antes_ids),
+            'depois': nomes(depois_ids),
+            'assinatura_previa': plano['assinatura'],
+        })
+
+    @api.model
     def _executar_plano(self, usuario, plano):
         """Aplica o plano e grava o histórico na MESMA transação.
 
@@ -881,7 +908,7 @@ class AcessosServico(models.AbstractModel):
         for perfil in perfis_finais:
             grupos_finais |= perfil.groups_ids
         closure = self._closure_grupos(grupos_finais)
-        vincular = sorted(closure.ids - antes_ids)
+        vincular = sorted(set(closure.ids) - antes_ids)
         desvincular = sorted(item['id'] for item in plano['retirados'])
 
         comandos = (
@@ -917,24 +944,9 @@ class AcessosServico(models.AbstractModel):
                 })
 
         depois_ids = set(usuario.groups_id.ids)
-        grupos = self.env['res.groups'].with_context(active_test=False)
-
-        def nomes(ids):
-            return '\n'.join(
-                self._nome_grupo(grupo) for grupo in grupos.browse(sorted(ids))
-            )
-
-        historico = self.env['acessos.historico'].create({
-            'usuario_id': usuario.id,
-            'perfil_ids': [Command.set(sorted(atribuir_ids | retirar_ids))],
-            'tipo': tipo,
-            'resumo': self._resumo_operacao(tipo, atribuir_ids, retirar_ids),
-            'grupos_adicionados': nomes(depois_ids - antes_ids),
-            'grupos_removidos': nomes(antes_ids - depois_ids),
-            'antes': nomes(antes_ids),
-            'depois': nomes(depois_ids),
-            'assinatura_previa': plano['assinatura'],
-        })
+        historico = self._registrar_historico(
+            usuario, plano, tipo, antes_ids, depois_ids,
+        )
 
         return {
             'historico_id': historico.id,

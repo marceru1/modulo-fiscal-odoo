@@ -14,6 +14,7 @@
                         icon="fa-key" title="Atribuir/retirar perfis"/>
                 <field name="name"/>
                 <field name="login"/>
+                <field name="acessos_perfis_resumo" string="Perfis"/>
                 <field name="groups_id" widget="many2many_tags" readonly="1"/>
                 <field name="company_ids" widget="many2many_tags" readonly="1"/>
             </list>
