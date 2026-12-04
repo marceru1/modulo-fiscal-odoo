@@ -34,3 +34,4 @@ from . import test_acessos_perfis
 from . import test_acessos_previa
 from . import test_acessos_aplicacao
 from . import test_acessos_retirada
+from . import test_acessos_reaplicacao
