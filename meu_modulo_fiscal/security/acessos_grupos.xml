@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Consulta de vendas (ticket 05): leitura dos dados usados pela
+         consulta de vendas existente, sem qualquer poder de operação no
+         PDV. O grupo NÃO herda grupos do PDV (sem implied_ids): as
+         permissões do Odoo são aditivas e a escrita continua vindo apenas
+         de quem já tem o grupo nativo do PDV (DEC-002/DEC-004).
+
+         Nenhum usuário recebe este grupo no install/upgrade: ele é a base
+         do perfil "Consulta de vendas" (ticket 06), aplicado explicitamente
+         pelo painel de perfis. -->
+    <record id="group_consulta_vendas" model="res.groups">
+        <field name="name">Consulta de vendas</field>
+        <field name="category_id" ref="base.module_category_sales_point_of_sale"/>
+        <field name="comment">Somente leitura das vendas do PDV e dos dados
+            usados pela consulta de vendas, restrita às empresas permitidas.
+            Não concede operação de caixa.</field>
+    </record>
+</odoo>

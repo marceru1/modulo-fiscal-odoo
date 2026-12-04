@@ -1,0 +1,48 @@
+# -*- coding: utf-8 -*-
+"""Perfil de acesso por função (ticket 06).
+
+Um perfil é apenas um conjunto NOMEADO de grupos nativos — não duplica
+permissões nem cria motor próprio (DEC-002). As permissões continuam vindo de
+``res.groups``/``ir.model.access``; a aplicação do perfil às pessoas e a
+prévia ficam nos tickets de aplicação.
+"""
+
+from odoo import api, fields, models
+
+
+class AcessosPerfil(models.Model):
+    _name = 'acessos.perfil'
+    _inherit = ['acessos.painel.mixin']
+    _description = 'Perfil de acesso por função'
+    _order = 'name'
+
+    name = fields.Char(string='Perfil', required=True, index=True)
+    descricao = fields.Text(string='Descrição da função')
+    groups_ids = fields.Many2many(
+        'res.groups',
+        string='Grupos nativos',
+        help='Grupos do Odoo que este perfil concede. As permissões dos '
+             'grupos se somam; o perfil não revoga acessos de outra fonte.',
+    )
+    active = fields.Boolean(
+        default=True,
+        help='Arquivar não revoga acessos já aplicados: apenas tira o perfil '
+             'das listas de escolha.',
+    )
+    concessoes_previstas = fields.Text(
+        string='Concessões previstas',
+        compute='_compute_concessoes_previstas',
+        help='ACLs que os grupos deste perfil concedem, por modelo do '
+             'catálogo da consulta — inclui os grupos herdados. Não inclui '
+             'ACLs sem grupo (valem para todos) nem modelos fora do catálogo.',
+    )
+
+    @api.depends('groups_ids')
+    def _compute_concessoes_previstas(self):
+        servico = self.env['acessos.servico']
+        for perfil in self:
+            perfil.concessoes_previstas = (
+                servico._formatar_concessoes_de_grupos(
+                    servico._concessoes_de_grupos(perfil.groups_ids)
+                )
+            )

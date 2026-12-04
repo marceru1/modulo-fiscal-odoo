@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Navegação do perfil "Consulta de vendas" (ticket 05).
+         As telas existentes ficam sob a raiz nativa do PDV, restrita ao
+         grupo de PDV; quem tem só base.group_user + group_consulta_vendas
+         não as enxerga. Este menu dá ao perfil o caminho de navegação para
+         as MESMAS actions, sem alterar os arquivos da consulta nem a raiz
+         do PDV. Visível apenas para o grupo. -->
+    <menuitem id="menu_consulta_vendas_perfil"
+              name="Consulta de vendas"
+              sequence="96"
+              groups="meu_modulo_fiscal.group_consulta_vendas"/>
+
+    <menuitem id="menu_consulta_vendas_perfil_dia"
+              name="Vendas por caixa e dia"
+              sequence="10"
+              parent="menu_consulta_vendas_perfil"
+              action="action_consulta_vendas_caixa_dia"
+              groups="meu_modulo_fiscal.group_consulta_vendas"/>
+
+    <menuitem id="menu_consulta_vendas_perfil_analise"
+              name="Análise do PDV"
+              sequence="20"
+              parent="menu_consulta_vendas_perfil"
+              action="point_of_sale.action_report_pos_order_all"
+              groups="meu_modulo_fiscal.group_consulta_vendas"/>
+</odoo>

@@ -29,3 +29,5 @@ from . import test_nfe_divergencia
 from . import test_acessos_guarda
 from . import test_acessos_consulta
 from . import test_acessos_pessoa
+from . import test_acessos_grupo_consulta_vendas
+from . import test_acessos_perfis

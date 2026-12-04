@@ -446,3 +446,82 @@ class AcessosServico(models.AbstractModel):
             else:
                 linhas.append(_('ACL sem grupo: %s', fonte['acl_name']))
         return '\n'.join(linhas)
+
+    # ── Perfis: concessões previstas por conjunto de grupos ─────────────────
+    @api.model
+    def concessoes_de_grupos(self, grupo_ids):
+        """Concessões previstas por um conjunto de grupos nativos (perfil)."""
+        self._exigir_administracao_acessos()
+        return self._concessoes_de_grupos(grupo_ids)
+
+    @api.model
+    def _concessoes_de_grupos(self, grupos):
+        """Operações que um conjunto de grupos concede, por modelo do catálogo.
+
+        Inclui a herança (``trans_implied_ids``): o Odoo coloca o usuário
+        também nos grupos implicados, então as ACLs detidas por eles valem
+        para quem recebe o perfil. ACLs SEM grupo ficam de fora: valem para
+        todos e não são concedidas PELO perfil. O motor de segurança não é
+        reexecutado — a leitura reusa a mesma fonte da consulta (ticket 02).
+        """
+        if not isinstance(grupos, models.BaseModel):
+            # Método público: chamada direta pode trazer None, int ou lista
+            # com lixo. Normaliza para recordset em vez de estourar 500.
+            if isinstance(grupos, (int, str)):
+                grupos = [grupos]
+            ids = []
+            for grupo in grupos or []:
+                try:
+                    ids.append(int(grupo))
+                except (TypeError, ValueError):
+                    continue
+            grupos = self.env['res.groups'].browse(ids)
+
+        efetivos = set(grupos.ids)
+        for grupo in grupos:
+            efetivos |= set(grupo.trans_implied_ids.ids)
+
+        rotulos = (
+            ('read', _('Consultar')),
+            ('write', _('Editar')),
+            ('create', _('Criar')),
+            ('unlink', _('Excluir')),
+        )
+        concessoes = []
+        for modelo in self.env['acessos.modelo'].search([], order='area, name'):
+            if not self.env['ir.model']._get(modelo.name):
+                continue
+            dados = self._concessoes_modelo(modelo.name)
+            operacoes = [
+                rotulo
+                for operacao, rotulo in rotulos
+                if any(
+                    fonte['grupo_id']
+                    and fonte['grupo_id'] in efetivos
+                    for fonte in dados['operacoes'][operacao]
+                )
+            ]
+            if operacoes:
+                concessoes.append({
+                    'modelo': modelo.name,
+                    'descricao': modelo.descricao or '',
+                    'operacoes': operacoes,
+                })
+        return concessoes
+
+    @api.model
+    def _formatar_concessoes_de_grupos(self, concessoes):
+        """Texto de uma concessão por modelo ("modelo — descrição: operações")."""
+        if not concessoes:
+            return _(
+                'O perfil não concede operações em modelos do catálogo.'
+            )
+        blocos = []
+        for item in concessoes:
+            blocos.append(_(
+                '%(modelo)s — %(descricao)s: %(operacoes)s',
+                modelo=item['modelo'],
+                descricao=item['descricao'] or _('sem descrição'),
+                operacoes=', '.join(item['operacoes']),
+            ))
+        return '\n'.join(str(bloco) for bloco in blocos)
