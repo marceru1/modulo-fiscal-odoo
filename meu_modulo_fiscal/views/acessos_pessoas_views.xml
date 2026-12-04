@@ -10,6 +10,8 @@
             <list create="false" edit="false" delete="false" import="false">
                 <button name="action_acessos_consulta_pessoa" type="object"
                         icon="fa-search" title="Consulta de acessos"/>
+                <button name="action_acessos_atribuir_perfis" type="object"
+                        icon="fa-key" title="Atribuir/retirar perfis"/>
                 <field name="name"/>
                 <field name="login"/>
                 <field name="groups_id" widget="many2many_tags" readonly="1"/>

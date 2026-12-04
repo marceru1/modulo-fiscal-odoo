@@ -65,6 +65,8 @@
         'views/acessos_consulta_views.xml',
         'views/acessos_consulta_pessoa_views.xml',
         'views/acessos_perfis_views.xml',
+        'views/acessos_atribuir_views.xml',
+        'views/acessos_historico_views.xml',
         # navegação do perfil "Consulta de vendas" (mesmas actions da
         # consulta existente, fora da raiz do PDV).
         'views/acessos_consulta_vendas_menu_views.xml',

@@ -57,6 +57,23 @@
                         <field name="groups_ids" widget="many2many_tags"
                                options="{'no_create': True}"/>
                     </group>
+                    <group string="Integrantes">
+                        <div colspan="2" class="text-muted">
+                            Pessoas que receberam este perfil pela ferramenta.
+                            "Desatualizado" indica que a definição do perfil
+                            mudou; nada é propagado sozinho — reaplique pessoa
+                            a pessoa. Arquivar o perfil não revoga acessos.
+                        </div>
+                        <field name="vinculo_ids" readonly="1" nolabel="1">
+                            <list create="false" delete="false">
+                                <field name="usuario_id"/>
+                                <field name="desatualizado"/>
+                                <button name="action_reaplicar" type="object"
+                                        icon="fa-refresh"
+                                        title="Reaplicar perfil a esta pessoa"/>
+                            </list>
+                        </field>
+                    </group>
                     <group string="Concessões previstas (ACL)">
                         <div colspan="2" class="text-muted">
                             Operações que estes grupos concedem, por modelo do

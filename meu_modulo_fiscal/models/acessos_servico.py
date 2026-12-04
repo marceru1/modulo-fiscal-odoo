@@ -7,7 +7,9 @@ Reutiliza as estruturas nativas do Odoo (``res.users``, ``res.groups``,
 próprio: os perfis apenas agrupam grupos nativos.
 """
 
-from odoo import _, api, models
+import hashlib
+
+from odoo import Command, _, api, models
 from odoo.exceptions import AccessError, UserError
 
 # Logins das contas de administração técnica, separados por vírgula. Ausente
@@ -227,9 +229,9 @@ class AcessosServico(models.AbstractModel):
 
         ``groups_id`` já traz os grupos efetivos (diretos + herdados) do Odoo.
         A origem exibida é a herança ATUAL (``implied_ids``): sozinha, ela não
-        comprova o histórico de cada vínculo. Nesta fase nenhum grupo é
-        atribuído a perfil — todos aparecem como origem desconhecida, e a
-        classificação por perfil entra no ticket 07.
+        comprova o histórico de cada vínculo. A classificação por perfil usa os
+        vínculos aplicados pela ferramenta (ticket 07): grupo com vínculo é
+        atribuído a perfil; o resto é origem desconhecida.
         """
         self._exigir_administracao_acessos()
         usuario = self.env['res.users'].browse(int(usuario_id)).exists()
@@ -241,16 +243,29 @@ class AcessosServico(models.AbstractModel):
         vias = self._vias_de_heranca(grupos_usuario)
         grupos_implicados = self._mapa_implicados()
 
-        grupos = [{
-            'id': grupo.id,
-            'nome': grupo.full_name or grupo.name,
-            'origem': 'herdado' if vias[grupo.id] else 'direto',
-            'via_ids': [via.id for via in vias[grupo.id]],
-            'via_nomes': [via.full_name or via.name for via in vias[grupo.id]],
-            # Sem vínculo de perfil nesta fase (ticket 07 classifica).
-            'perfil_ids': [],
-            'classificacao': 'desconhecida',
-        } for grupo in grupos_usuario]
+        vinculos = self.env['acessos.vinculo'].search([
+            ('usuario_id', '=', usuario.id),
+        ])
+        perfis_por_grupo = {}
+        for vinculo in vinculos:
+            for grupo in vinculo.grupos_aplicados_ids:
+                perfis_por_grupo.setdefault(grupo.id, {})[
+                    vinculo.perfil_id.id
+                ] = vinculo.perfil_id
+
+        grupos = []
+        for grupo in grupos_usuario:
+            perfis = perfis_por_grupo.get(grupo.id, {})
+            grupos.append({
+                'id': grupo.id,
+                'nome': grupo.full_name or grupo.name,
+                'origem': 'herdado' if vias[grupo.id] else 'direto',
+                'via_ids': [via.id for via in vias[grupo.id]],
+                'via_nomes': [via.full_name or via.name for via in vias[grupo.id]],
+                'perfil_ids': sorted(perfis),
+                'perfil_nomes': [perfis[pid].name for pid in sorted(perfis)],
+                'classificacao': 'perfil' if perfis else 'desconhecida',
+            })
 
         modelos = []
         for modelo in self.env['acessos.modelo'].search([], order='area, name'):
@@ -350,13 +365,18 @@ class AcessosServico(models.AbstractModel):
         linhas = []
         for grupo in grupos:
             if grupo['origem'] == 'herdado':
-                linhas.append(_(
+                linha = _(
                     '%(grupo)s (herdado de %(vias)s)',
                     grupo=grupo['nome'],
                     vias=', '.join(grupo['via_nomes']),
-                ))
+                )
             else:
-                linhas.append(_('%s (direto)', grupo['nome']))
+                linha = _('%s (direto)', grupo['nome'])
+            if grupo.get('perfil_nomes'):
+                linha += _(' — perfil: %s', ', '.join(grupo['perfil_nomes']))
+            else:
+                linha += _(' — origem desconhecida')
+            linhas.append(linha)
         return '\n'.join(linhas) or _('Nenhum grupo.')
 
     @api.model
@@ -525,3 +545,503 @@ class AcessosServico(models.AbstractModel):
                 operacoes=', '.join(item['operacoes']),
             ))
         return '\n'.join(str(bloco) for bloco in blocos)
+
+    # ── Prévia, aplicação e reaplicação de perfis (tickets 07–10) ────────────
+    @api.model
+    def _normalizar_ids(self, valores):
+        """Normaliza ids vindos de RPC (int, lista, recordset, lixo)."""
+        if not valores:
+            return []
+        if isinstance(valores, models.BaseModel):
+            return sorted(set(valores.ids))
+        if isinstance(valores, (int, str)):
+            valores = [valores]
+        ids = set()
+        for valor in valores:
+            try:
+                ids.add(int(valor))
+            except (TypeError, ValueError):
+                continue
+        return sorted(ids)
+
+    @api.model
+    def _perfis_por_ids(self, ids, apenas_ativos=False):
+        """Perfis por id; ``apenas_ativos`` exclui os arquivados."""
+        if not ids:
+            return self.env['acessos.perfil']
+        # active_test=True (padrão) filtra ativos; False inclui arquivados.
+        return self.env['acessos.perfil'].with_context(
+            active_test=apenas_ativos
+        ).search([('id', 'in', list(ids))])
+
+    @api.model
+    def _validar_usuario_alvo(self, usuario_id):
+        """Pessoa interna e não protegida. Contas de admin/serviço são recusadas."""
+        usuario = self.env['res.users'].browse(int(usuario_id)).exists()
+        if not usuario or usuario.share:
+            raise UserError(_('Pessoa não encontrada ou não é usuário interno.'))
+
+        protegidos = {
+            self.env.ref('base.user_root').id,
+            self.env.ref('base.public_user').id,
+        }
+        if (
+            usuario.id in protegidos
+            or usuario.has_group('base.group_system')
+            or usuario.login in self._logins_tecnicos()
+        ):
+            raise UserError(_(
+                'Conta de administração ou de serviço protegida: não recebe '
+                'perfis pelo painel.'
+            ))
+        return usuario
+
+    @api.model
+    def _closure_grupos(self, grupos):
+        """Grupos + herança transitiva materializada em ``groups_id``."""
+        ids = set(grupos.ids)
+        for grupo in grupos:
+            ids |= set(grupo.trans_implied_ids.ids)
+        return self.env['res.groups'].browse(sorted(ids))
+
+    @api.model
+    def _grupos_controlados(self, vinculos):
+        """Grupos que a ferramenta conhece: definições + retratos aplicados.
+
+        O retrato do vínculo entra na conta porque um grupo já aplicado pela
+        ferramenta continua sob seu controle mesmo que o perfil tenha mudado a
+        definição depois. Grupos sem nenhuma referência nunca são tocados
+        (decisão 3).
+        """
+        controlados = set()
+        perfis = self.env['acessos.perfil'].with_context(
+            active_test=False
+        ).search([])
+        for perfil in perfis:
+            controlados |= set(perfil.groups_ids.ids)
+        for vinculo in vinculos:
+            controlados |= set(vinculo.grupos_aplicados_ids.ids)
+        return controlados
+
+    @api.model
+    def _assinatura_previa(self, usuario, vinculos, perfis):
+        """Impressão do estado que a prévia viu (pessoa + perfis envolvidos)."""
+        conteudo = (
+            tuple(sorted(usuario.groups_id.ids)),
+            tuple(sorted(
+                (vinculo.perfil_id.id,
+                 tuple(sorted(vinculo.grupos_aplicados_ids.ids)))
+                for vinculo in vinculos
+            )),
+            tuple(sorted(
+                (perfil.id, perfil.name, perfil.active,
+                 tuple(sorted(perfil.groups_ids.ids)))
+                for perfil in perfis
+            )),
+        )
+        return hashlib.sha1(repr(conteudo).encode('utf-8')).hexdigest()
+
+    @api.model
+    def _nome_grupo(self, grupo):
+        return grupo.full_name or grupo.name
+
+    @api.model
+    def _montar_plano(self, usuario, atribuir_ids, retirar_ids):
+        """Calcula a prévia: adicionados, retirados, mantidos e efetivo.
+
+        Política (decisão 3): só grupos controlados são retirados; origem
+        desconhecida nunca é removida; o retrato do vínculo define o que a
+        ferramenta aplicou. A prévia não escreve nada.
+        """
+        atribuir_ids = self._normalizar_ids(atribuir_ids)
+        retirar_ids = self._normalizar_ids(retirar_ids)
+
+        vinculos = self.env['acessos.vinculo'].search([
+            ('usuario_id', '=', usuario.id),
+        ])
+        vinculos_por_perfil = {
+            vinculo.perfil_id.id: vinculo for vinculo in vinculos
+        }
+
+        perfis_atribuir = self._perfis_por_ids(atribuir_ids)
+        if set(perfis_atribuir.ids) != set(atribuir_ids):
+            raise UserError(_('Perfil inexistente.'))
+        for perfil in perfis_atribuir:
+            if perfil.active:
+                continue
+            # Arquivar não revoga: só se pode "reatribuir" um perfil arquivado
+            # quando ele já está aplicado e a operação é de troca/reaplicação.
+            if perfil.id in vinculos_por_perfil and perfil.id in retirar_ids:
+                continue
+            raise UserError(_(
+                'O perfil "%s" está arquivado e não pode ser atribuído. Para '
+                'retirar, use a retirada.', perfil.name,
+            ))
+
+        perfis_atuais = set(vinculos_por_perfil)
+        perfis_finais = (perfis_atuais - set(retirar_ids)) | set(atribuir_ids)
+        perfis_finais_records = self._perfis_por_ids(perfis_finais)
+        perfis_envolvidos = self._perfis_por_ids(
+            perfis_atuais | set(atribuir_ids) | set(retirar_ids)
+        )
+
+        ids_usuario = set(usuario.groups_id.ids)
+        controlados = self._grupos_controlados(vinculos)
+        atribuidos = set()
+        for vinculo in vinculos:
+            atribuidos |= set(vinculo.grupos_aplicados_ids.ids)
+
+        requeridos = set()
+        for perfil in perfis_finais_records:
+            requeridos |= set(perfil.groups_ids.ids)
+
+        # Retratos de perfis finais que NÃO estão sendo (re)aplicados.
+        # Reaplicar = mesmo perfil em atribuir e retirar: o retrato atualiza.
+        mantidos_por_snapshot = set()
+        for perfil_id, vinculo in vinculos_por_perfil.items():
+            if perfil_id in perfis_finais and perfil_id not in atribuir_ids:
+                mantidos_por_snapshot |= set(vinculo.grupos_aplicados_ids.ids)
+        mantidos = requeridos | mantidos_por_snapshot
+
+        # Candidatos: retratos dos vínculos retirados/reaplicados que existem.
+        candidatos = set()
+        for perfil_id in set(retirar_ids):
+            vinculo = vinculos_por_perfil.get(perfil_id)
+            if vinculo:
+                candidatos |= set(vinculo.grupos_aplicados_ids.ids)
+        candidatos &= ids_usuario
+
+        adicionados_ids = requeridos - ids_usuario
+        retirados_ids = candidatos - mantidos
+
+        # Herança: candidato que continua implicado por um grupo que fica
+        # permanece efetivo e não é removido (não se assume que retirar o
+        # grupo principal elimina os herdados).
+        explicitos_pos = (ids_usuario - retirados_ids) | adicionados_ids
+        implicados_pos = set()
+        for grupo in self.env['res.groups'].browse(sorted(explicitos_pos)):
+            implicados_pos |= set(grupo.trans_implied_ids.ids)
+        implicados_pos -= explicitos_pos
+        mantidos_por_heranca = retirados_ids & implicados_pos
+        retirados_ids -= mantidos_por_heranca
+
+        desconhecidos_ids = ids_usuario - controlados
+        ambiguos_ids = (ids_usuario & controlados) - atribuidos - requeridos
+
+        grupos = self.env['res.groups'].with_context(active_test=False)
+
+        def lista_grupos(ids):
+            return [{
+                'id': grupo.id,
+                'nome': self._nome_grupo(grupo),
+            } for grupo in grupos.browse(sorted(ids))]
+
+        def lista_perfis(ids):
+            return [{
+                'id': perfil.id,
+                'nome': perfil.name,
+            } for perfil in self._perfis_por_ids(ids)]
+
+        mantidos_lista = []
+        for grupo in grupos.browse(sorted(candidatos - retirados_ids)):
+            motivos = []
+            nomes_perfil = [
+                perfil.name for perfil in perfis_finais_records
+                if grupo.id in perfil.groups_ids.ids
+            ]
+            if nomes_perfil:
+                motivos.append(_(
+                    'exigido pelo perfil %s', ', '.join(nomes_perfil)
+                ))
+            nomes_snapshot = [
+                vinculo.perfil_id.name
+                for perfil_id, vinculo in vinculos_por_perfil.items()
+                if perfil_id in perfis_finais
+                and perfil_id not in atribuir_ids
+                and grupo.id in vinculo.grupos_aplicados_ids.ids
+            ]
+            if nomes_snapshot:
+                motivos.append(_(
+                    'já aplicado pelo perfil %s', ', '.join(nomes_snapshot)
+                ))
+            vias = [
+                self._nome_grupo(outro)
+                for outro in grupos.browse(sorted(explicitos_pos))
+                if outro.id != grupo.id
+                and grupo.id in outro.trans_implied_ids.ids
+            ]
+            if vias:
+                motivos.append(_('herdado de %s', ', '.join(vias)))
+            mantidos_lista.append({
+                'id': grupo.id,
+                'nome': self._nome_grupo(grupo),
+                'motivos': motivos,
+            })
+
+        efetivo = []
+        for grupo in grupos.browse(sorted(explicitos_pos | implicados_pos)):
+            if grupo.id in adicionados_ids:
+                tipo = 'adicionado'
+            elif grupo.id in implicados_pos:
+                tipo = 'herdado'
+            else:
+                tipo = 'atual'
+            efetivo.append({
+                'id': grupo.id,
+                'nome': self._nome_grupo(grupo),
+                'tipo': tipo,
+            })
+
+        assinatura = self._assinatura_previa(
+            usuario, vinculos, perfis_envolvidos
+        )
+        return {
+            'assinatura': assinatura,
+            'usuario': {
+                'id': usuario.id,
+                'name': usuario.name,
+                'login': usuario.login,
+            },
+            'atribuir_ids': sorted(set(atribuir_ids)),
+            'retirar_ids': sorted(set(retirar_ids)),
+            'perfis_finais_ids': sorted(perfis_finais),
+            'perfis_atuais': lista_perfis(perfis_atuais),
+            'perfis_finais': lista_perfis(perfis_finais),
+            'adicionados': lista_grupos(adicionados_ids),
+            'retirados': lista_grupos(retirados_ids),
+            'mantidos': mantidos_lista,
+            'desconhecidos': lista_grupos(desconhecidos_ids),
+            'ambiguos': lista_grupos(ambiguos_ids),
+            'efetivo_pos': efetivo,
+            'empresas': [
+                {'id': empresa.id, 'name': empresa.name}
+                for empresa in usuario.company_ids
+            ],
+            'tem_alteracao': bool(
+                adicionados_ids or retirados_ids
+                or atribuir_ids or retirar_ids
+            ),
+        }
+
+    @api.model
+    def previsualizar(self, usuario_id, atribuir_ids=None, retirar_ids=None):
+        """Prévia somente leitura de atribuição/retirada/troca de perfis."""
+        self._exigir_administracao_acessos()
+        usuario = self._validar_usuario_alvo(usuario_id)
+        return self._montar_plano(usuario, atribuir_ids, retirar_ids)
+
+    @api.model
+    def _validar_assinatura_previa(self, plano, assinatura):
+        if not assinatura or assinatura != plano['assinatura']:
+            raise UserError(_(
+                'A prévia está desatualizada: os acessos da pessoa ou a '
+                'definição dos perfis mudaram. Gere a prévia novamente antes '
+                'de aplicar.'
+            ))
+
+    @api.model
+    def _tipo_operacao(self, atribuir_ids, retirar_ids):
+        if atribuir_ids and retirar_ids:
+            return 'reaplicar' if set(atribuir_ids) == set(retirar_ids) else 'trocar'
+        if retirar_ids:
+            return 'retirar'
+        return 'aplicar'
+
+    @api.model
+    def _resumo_operacao(self, tipo, atribuir_ids, retirar_ids):
+        rotulos = {
+            'aplicar': _('Aplicar perfil'),
+            'retirar': _('Retirar perfil'),
+            'trocar': _('Trocar perfis'),
+            'reaplicar': _('Reaplicar perfil'),
+        }
+        perfis = self._perfis_por_ids(set(atribuir_ids) | set(retirar_ids))
+        return '%s: %s' % (
+            rotulos[tipo], ', '.join(perfil.name for perfil in perfis) or '-',
+        )
+
+    @api.model
+    def _executar_plano(self, usuario, plano):
+        """Aplica o plano e grava o histórico na MESMA transação.
+
+        Grupos: link/unlink por comando (nunca ``set`` da lista inteira). Os
+        grupos herdados são materializados no ``groups_id``; a retirada toca
+        apenas os grupos controlados do retrato.
+        """
+        atribuir_ids = set(plano['atribuir_ids'])
+        retirar_ids = set(plano['retirar_ids'])
+        tipo = plano.get('tipo_forcado') or self._tipo_operacao(
+            atribuir_ids, retirar_ids
+        )
+
+        antes_ids = set(usuario.groups_id.ids)
+
+        perfis_finais = self._perfis_por_ids(plano['perfis_finais_ids'])
+        grupos_finais = self.env['res.groups']
+        for perfil in perfis_finais:
+            grupos_finais |= perfil.groups_ids
+        closure = self._closure_grupos(grupos_finais)
+        vincular = sorted(closure.ids - antes_ids)
+        desvincular = sorted(item['id'] for item in plano['retirados'])
+
+        comandos = (
+            [Command.link(grupo_id) for grupo_id in vincular]
+            + [Command.unlink(grupo_id) for grupo_id in desvincular]
+        )
+        if comandos:
+            usuario.write({'groups_id': comandos})
+
+        vinculos = self.env['acessos.vinculo'].search([
+            ('usuario_id', '=', usuario.id),
+        ])
+        vinculos_por_perfil = {
+            vinculo.perfil_id.id: vinculo for vinculo in vinculos
+        }
+        for perfil_id in sorted(retirar_ids - atribuir_ids):
+            vinculo = vinculos_por_perfil.get(perfil_id)
+            if vinculo:
+                vinculo.unlink()
+        for perfil_id in sorted(atribuir_ids):
+            perfil = self._perfis_por_ids([perfil_id])
+            if not perfil:
+                continue
+            retrato = [Command.set(perfil.groups_ids.ids)]
+            vinculo = vinculos_por_perfil.get(perfil_id)
+            if vinculo:
+                vinculo.write({'grupos_aplicados_ids': retrato})
+            else:
+                self.env['acessos.vinculo'].create({
+                    'usuario_id': usuario.id,
+                    'perfil_id': perfil_id,
+                    'grupos_aplicados_ids': retrato,
+                })
+
+        depois_ids = set(usuario.groups_id.ids)
+        grupos = self.env['res.groups'].with_context(active_test=False)
+
+        def nomes(ids):
+            return '\n'.join(
+                self._nome_grupo(grupo) for grupo in grupos.browse(sorted(ids))
+            )
+
+        historico = self.env['acessos.historico'].create({
+            'usuario_id': usuario.id,
+            'perfil_ids': [Command.set(sorted(atribuir_ids | retirar_ids))],
+            'tipo': tipo,
+            'resumo': self._resumo_operacao(tipo, atribuir_ids, retirar_ids),
+            'grupos_adicionados': nomes(depois_ids - antes_ids),
+            'grupos_removidos': nomes(antes_ids - depois_ids),
+            'antes': nomes(antes_ids),
+            'depois': nomes(depois_ids),
+            'assinatura_previa': plano['assinatura'],
+        })
+
+        return {
+            'historico_id': historico.id,
+            'tipo': tipo,
+            'adicionados': sorted(depois_ids - antes_ids),
+            'removidos': sorted(antes_ids - depois_ids),
+            'empresas': {
+                'ids': usuario.company_ids.ids,
+            },
+        }
+
+    @api.model
+    def aplicar(self, usuario_id, atribuir_ids=None, retirar_ids=None,
+                assinatura=None):
+        """Aplica a mudança de perfis revalidando a prévia e auditando.
+
+        Atribuição, retirada e troca usam o mesmo caminho: os grupos se somam,
+        e um grupo só é retirado quando nenhum perfil restante o exige.
+        """
+        self._exigir_administracao_acessos()
+        usuario = self._validar_usuario_alvo(usuario_id)
+        plano = self._montar_plano(usuario, atribuir_ids, retirar_ids)
+        self._validar_assinatura_previa(plano, assinatura)
+        return self._executar_plano(usuario, plano)
+
+    @api.model
+    def reaplicar(self, usuario_id, perfil_ids, assinatura=None):
+        """Reaplica perfis já aplicados à definição atual (pessoa a pessoa).
+
+        Não há propagação automática quando o perfil muda: a reaplicação é
+        explícita, com prévia individual e histórico. Grupo removido da
+        definição é tratado pela política de retirada do ticket 09.
+        """
+        self._exigir_administracao_acessos()
+        usuario = self._validar_usuario_alvo(usuario_id)
+        ids = self._normalizar_ids(perfil_ids)
+        if not ids:
+            raise UserError(_(
+                'Selecione ao menos um perfil aplicado para reaplicar.'
+            ))
+
+        vinculos = self.env['acessos.vinculo'].search([
+            ('usuario_id', '=', usuario.id),
+            ('perfil_id', 'in', ids),
+        ])
+        if set(vinculos.perfil_id.ids) != set(ids):
+            raise UserError(_(
+                'Só é possível reaplicar perfis que estão aplicados à pessoa.'
+            ))
+
+        plano = self._montar_plano(usuario, ids, ids)
+        self._validar_assinatura_previa(plano, assinatura)
+        plano['tipo_forcado'] = 'reaplicar'
+        return self._executar_plano(usuario, plano)
+
+    @api.model
+    def _formatar_previa(self, dados):
+        """Texto da prévia exibido no wizard (leitura, nenhum efeito)."""
+        linhas = [
+            _('Pessoa: %(nome)s (%(login)s)',
+              nome=dados['usuario']['name'], login=dados['usuario']['login']),
+            _('Empresas permitidas (não alteradas): %s',
+              ', '.join(empresa['name'] for empresa in dados['empresas'])
+              or _('nenhuma')),
+            '',
+            _('Perfis atuais: %s',
+              ', '.join(p['nome'] for p in dados['perfis_atuais'])
+              or _('nenhum')),
+            _('Perfis após a operação: %s',
+              ', '.join(p['nome'] for p in dados['perfis_finais'])
+              or _('nenhum')),
+        ]
+
+        def secao(titulo, itens):
+            linhas.append('')
+            linhas.append(titulo)
+            if not itens:
+                linhas.append(_('- nenhum'))
+                return
+            for item in itens:
+                linhas.append('- %s' % item)
+
+        secao(_('Grupos adicionados:'),
+              [item['nome'] for item in dados['adicionados']])
+        secao(_('Grupos retirados:'),
+              [item['nome'] for item in dados['retirados']])
+        secao(
+            _('Permanecem por outra fonte:'),
+            ['%s (%s)' % (item['nome'], '; '.join(item['motivos']))
+             for item in dados['mantidos']],
+        )
+        secao(
+            _('Sem perfil / origem desconhecida (não tocados):'),
+            [item['nome'] for item in dados['desconhecidos']],
+        )
+        secao(
+            _('Grupos controlados sem vínculo (revisão, não tocados):'),
+            [item['nome'] for item in dados['ambiguos']],
+        )
+        rotulos = {
+            'atual': _('atual'),
+            'adicionado': _('adicionado'),
+            'herdado': _('herdado'),
+        }
+        secao(
+            _('Efetivo após a operação:'),
+            ['%s (%s)' % (item['nome'], rotulos[item['tipo']])
+             for item in dados['efetivo_pos']],
+        )
+        return '\n'.join(linhas)

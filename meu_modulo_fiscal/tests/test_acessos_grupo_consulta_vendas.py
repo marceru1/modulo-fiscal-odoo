@@ -143,8 +143,15 @@ class TestAcessosGrupoConsultaVendas(TransactionCase):
             self._consultar(self.usuario, [self.caixa_b.id])
 
     def test_busca_direta_so_devolve_empresa_permitida(self):
+        # Não assume base vazia: a base de teste pode ter pedidos legítimos da
+        # empresa A. O que importa é o isolamento — nada da empresa B.
         pedidos = self.env['pos.order'].with_user(self.usuario).search([])
-        self.assertEqual(set(pedidos.ids), {self.pedido_a.id})
+
+        self.assertIn(self.pedido_a, pedidos)
+        self.assertNotIn(self.pedido_b, pedidos)
+        self.assertTrue(
+            all(pedido.company_id == self.empresa_a for pedido in pedidos)
+        )
 
     # ── Somente leitura ──────────────────────────────────────────────────────
     def test_grupo_nao_escreve_cria_nem_exclui(self):

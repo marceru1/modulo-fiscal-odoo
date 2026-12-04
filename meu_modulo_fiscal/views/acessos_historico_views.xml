@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Histórico auditado das operações do painel (ticket 08).
+         Somente leitura: nada é criado/editado/excluído pela interface. -->
+
+    <record id="view_acessos_historico_list" model="ir.ui.view">
+        <field name="name">acessos.historico.list</field>
+        <field name="model">acessos.historico</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false" delete="false" import="false">
+                <field name="data"/>
+                <field name="autor_id"/>
+                <field name="usuario_id"/>
+                <field name="tipo"/>
+                <field name="perfil_ids" widget="many2many_tags"/>
+                <field name="resumo"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_acessos_historico_search" model="ir.ui.view">
+        <field name="name">acessos.historico.search</field>
+        <field name="model">acessos.historico</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="usuario_id"/>
+                <field name="autor_id"/>
+                <field name="perfil_ids"/>
+                <filter name="aplicar" string="Aplicações"
+                        domain="[('tipo', '=', 'aplicar')]"/>
+                <filter name="retirar" string="Retiradas"
+                        domain="[('tipo', '=', 'retirar')]"/>
+                <filter name="trocar" string="Trocas"
+                        domain="[('tipo', '=', 'trocar')]"/>
+                <filter name="reaplicar" string="Reaplicações"
+                        domain="[('tipo', '=', 'reaplicar')]"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="group_usuario" string="Pessoa"
+                            context="{'group_by': 'usuario_id'}"/>
+                    <filter name="group_tipo" string="Operação"
+                            context="{'group_by': 'tipo'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_acessos_historico_form" model="ir.ui.view">
+        <field name="name">acessos.historico.form</field>
+        <field name="model">acessos.historico</field>
+        <field name="arch" type="xml">
+            <form create="false" edit="false" delete="false">
+                <sheet>
+                    <div class="alert alert-info" role="alert">
+                        Registro do que a ferramenta fez. O histórico não
+                        cobre alterações de acesso feitas fora do painel e não
+                        é imutável perante administradores do banco.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="data" readonly="1"/>
+                            <field name="autor_id" readonly="1"/>
+                            <field name="usuario_id" readonly="1"/>
+                            <field name="tipo" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="perfil_ids" widget="many2many_tags"
+                                   readonly="1"/>
+                            <field name="assinatura_previa" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Resumo">
+                        <field name="resumo" readonly="1" nolabel="1"/>
+                    </group>
+                    <group string="Grupos adicionados">
+                        <field name="grupos_adicionados" readonly="1"
+                               nolabel="1"/>
+                    </group>
+                    <group string="Grupos removidos">
+                        <field name="grupos_removidos" readonly="1"
+                               nolabel="1"/>
+                    </group>
+                    <group string="Antes e depois">
+                        <field name="antes" readonly="1"/>
+                        <field name="depois" readonly="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_acessos_historico" model="ir.actions.act_window">
+        <field name="name">Histórico</field>
+        <field name="res_model">acessos.historico</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Nenhuma operação registrada
+            </p>
+            <p>
+                Aplicar, retirar, trocar e reaplicar perfis geram um registro
+                aqui na mesma transação da mudança.
+            </p>
+        </field>
+    </record>
+
+    <menuitem id="menu_acessos_historico"
+              name="Histórico"
+              sequence="30"
+              parent="menu_acessos_root"
+              action="action_acessos_historico"
+              groups="base.group_system"/>
+</odoo>

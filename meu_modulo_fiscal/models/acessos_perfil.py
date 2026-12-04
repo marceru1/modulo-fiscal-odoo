@@ -29,6 +29,12 @@ class AcessosPerfil(models.Model):
         help='Arquivar não revoga acessos já aplicados: apenas tira o perfil '
              'das listas de escolha.',
     )
+    vinculo_ids = fields.One2many(
+        'acessos.vinculo', 'perfil_id', string='Integrantes',
+        help='Pessoas que receberam este perfil pela ferramenta. O estado '
+             '"desatualizado" indica que a definição do perfil mudou e a '
+             'pessoa ainda não foi reaplicada.',
+    )
     concessoes_previstas = fields.Text(
         string='Concessões previstas',
         compute='_compute_concessoes_previstas',

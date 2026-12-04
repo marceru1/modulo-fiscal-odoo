@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Prévia (e, no ticket 08, aplicação) de perfis de uma pessoa. -->
+
+    <record id="view_acessos_atribuir_perfil_form" model="ir.ui.view">
+        <field name="name">acessos.atribuir.perfil.form</field>
+        <field name="model">acessos.atribuir.perfil</field>
+        <field name="arch" type="xml">
+            <form string="Perfis da pessoa" create="false" edit="false">
+                <sheet>
+                    <div class="alert alert-info" role="alert">
+                        A prévia é calculada no servidor e não altera nada.
+                        Aplicar usa a assinatura desta prévia: se os acessos da
+                        pessoa ou a definição dos perfis mudarem antes, a
+                        aplicação é recusada e você precisa gerar a prévia de
+                        novo. Perfis não revogam acessos de outras fontes.
+                    </div>
+                    <group>
+                        <field name="usuario_id" readonly="1"/>
+                        <field name="atribuir_perfil_ids"
+                               widget="many2many_tags"
+                               options="{'no_create': True}"/>
+                        <field name="retirar_perfil_ids"
+                               widget="many2many_tags"
+                               options="{'no_create': True}"/>
+                        <field name="assinatura" invisible="1"/>
+                    </group>
+                    <group string="Prévia (somente leitura)">
+                        <field name="previa_texto" readonly="1" nolabel="1"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_previsualizar" string="Ver prévia"
+                            type="object" class="btn-primary"/>
+                    <button string="Fechar" special="cancel"
+                            class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>
