@@ -882,6 +882,10 @@ class AcessosServico(models.AbstractModel):
             ),
             'grupos_adicionados': nomes(depois_ids - antes_ids),
             'grupos_removidos': nomes(antes_ids - depois_ids),
+            'permanece_por_fonte': '\n'.join(
+                '%s (%s)' % (item['nome'], '; '.join(item['motivos']))
+                for item in plano['mantidos']
+            ),
             'antes': nomes(antes_ids),
             'depois': nomes(depois_ids),
             'assinatura_previa': plano['assinatura'],

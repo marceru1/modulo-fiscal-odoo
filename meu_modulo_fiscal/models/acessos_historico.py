@@ -43,6 +43,12 @@ class AcessosHistorico(models.Model):
     resumo = fields.Text(string='Resumo')
     grupos_adicionados = fields.Text(string='Grupos adicionados')
     grupos_removidos = fields.Text(string='Grupos removidos')
+    permanece_por_fonte = fields.Text(
+        string='Permanecem por outra fonte',
+        help='Grupos que a operação não retirou porque outro perfil, a '
+             'herança de um grupo restante ou uma concessão externa ainda '
+             'os concede.',
+    )
     antes = fields.Text(string='Grupos antes')
     depois = fields.Text(string='Grupos depois')
     assinatura_previa = fields.Char(string='Assinatura da prévia')
