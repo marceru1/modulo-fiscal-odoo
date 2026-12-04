@@ -7,6 +7,8 @@ e o contrato de dados consumido pelos relatórios QWeb.
 Seam 2 (integração): renderização real do PDF — requer wkhtmltopdf, por isso
 roda só em ``post_install``.
 """
+from unittest.mock import patch
+
 from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
@@ -73,7 +75,18 @@ class TestEtiquetasWizard(EtiquetasTestMixin, TransactionCase):
     def test_process_returns_report_action(self):
         wizard = self._make_wizard('bijuteria', [(self.tmpl_completo, 1)])
 
-        action = wizard.process()
+        # process() chama _x_render_etiqueta_pdf() só para normalizar o
+        # MediaBox. O render REAL é coberto pelo smoke post_install; aqui
+        # isolamos o contrato da action. Renderizar de verdade em at_install
+        # trava: em modo de teste o core devolve HTML (ir_actions_report.py:1008)
+        # e, com force_report_rendering, o wkhtmltopdf espera assets do
+        # servidor HTTP do próprio processo (deadlock).
+        with patch.object(
+            type(wizard),
+            '_x_render_etiqueta_pdf',
+            return_value=b'%PDF-1.4',
+        ):
+            action = wizard.process()
 
         self.assertEqual(action['type'], 'ir.actions.report')
         self.assertEqual(action['report_name'], 'meu_modulo_fiscal.report_etiqueta_bijuteria')

@@ -36,6 +36,13 @@ class TestAnaliseVendasPdv(TransactionCase):
             'session_id': self.pos_session.id,
             'partner_id': self.partner.id,
             'x_amount_other_value': 5.0,
+            # amount_tax/total/paid/return são required no pos.order do Odoo
+            # 18 (addons/point_of_sale/models/pos_order.py:288-291); o
+            # fluxo do PDV os envia pelo sync, o teste precisa informá-los.
+            'amount_tax': 0.0,
+            'amount_total': 105.0,
+            'amount_paid': 105.0,
+            'amount_return': 0.0,
             'lines': [(0, 0, {
                 'product_id': self.product.id,
                 'qty': 1,
@@ -50,6 +57,10 @@ class TestAnaliseVendasPdv(TransactionCase):
             'session_id': self.pos_session.id,
             'partner_id': self.partner.id,
             'x_amount_other_value': 0.0,
+            'amount_tax': 0.0,
+            'amount_total': 100.0,
+            'amount_paid': 100.0,
+            'amount_return': 0.0,
             'lines': [(0, 0, {
                 'product_id': self.product.id,
                 'qty': 1,
