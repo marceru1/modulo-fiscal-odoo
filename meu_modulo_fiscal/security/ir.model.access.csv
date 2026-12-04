@@ -18,3 +18,4 @@ access_report_pos_order_consulta_vendas,report.pos.order consulta de vendas,poin
 access_acessos_vinculo,acessos.vinculo,model_acessos_vinculo,base.group_system,1,1,1,1
 access_acessos_historico,acessos.historico,model_acessos_historico,base.group_system,1,0,1,0
 access_acessos_atribuir_perfil,acessos.atribuir.perfil,model_acessos_atribuir_perfil,base.group_system,1,1,1,1
+access_acessos_zerar,acessos.zerar,model_acessos_zerar,base.group_system,1,1,1,1

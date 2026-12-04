@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Operação de baseline "zerar" (ticket 11 / DEC-008).
+         Ação explícita do painel Pessoas; nunca roda em install/upgrade. -->
+
+    <record id="view_acessos_zerar_form" model="ir.ui.view">
+        <field name="name">acessos.zerar.form</field>
+        <field name="model">acessos.zerar</field>
+        <field name="arch" type="xml">
+            <form string="Zerar acessos (baseline)" create="false" edit="false">
+                <sheet>
+                    <div class="alert alert-warning" role="alert">
+                        Operação de baseline: remove os grupos dos usuários
+                        internos, preservando o essencial de login e as contas
+                        de administração/serviço. O template
+                        <strong>base.default_user</strong> também é limpo.
+                        ACLs, regras e heranças nativas <strong>não</strong>
+                        são alteradas. Rode primeiro no clone; isto nunca roda
+                        em install/upgrade. A prévia é obrigatória e é
+                        revalidada no servidor antes de executar.
+                    </div>
+                    <group>
+                        <field name="assinatura" invisible="1"/>
+                        <field name="tem_alteracao" invisible="1"/>
+                    </group>
+                    <group string="Prévia (somente leitura)">
+                        <field name="previa_texto" readonly="1" nolabel="1"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_previsualizar" string="Ver prévia"
+                            type="object" class="btn-primary"/>
+                    <button name="action_zerar" string="Executar zerar"
+                            type="object" class="btn-danger"
+                            invisible="not assinatura or not tem_alteracao"
+                            confirm="Executar o zerar do baseline agora? Os grupos dos usuários internos serão removidos e a operação será registrada no Histórico."/>
+                    <button string="Fechar" special="cancel"
+                            class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_acessos_zerar" model="ir.actions.act_window">
+        <field name="name">Zerar acessos (baseline)</field>
+        <field name="res_model">acessos.zerar</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

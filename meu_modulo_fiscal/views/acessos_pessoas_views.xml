@@ -8,6 +8,14 @@
         <field name="model">res.users</field>
         <field name="arch" type="xml">
             <list create="false" edit="false" delete="false" import="false">
+                <header>
+                    <!-- Baseline auditado (ticket 11): prévia + confirmação.
+                         A ação é definida antes desta view no manifesto. -->
+                    <button name="%(action_acessos_zerar)d" type="action"
+                            string="Zerar acessos (baseline)"
+                            icon="fa-eraser" class="btn-secondary"
+                            groups="base.group_system"/>
+                </header>
                 <button name="action_acessos_consulta_pessoa" type="object"
                         icon="fa-search" title="Consulta de acessos"/>
                 <button name="action_acessos_atribuir_perfis" type="object"

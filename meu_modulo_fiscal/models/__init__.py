@@ -29,4 +29,6 @@ from . import acessos_perfil
 from . import acessos_vinculo
 from . import acessos_historico
 from . import acessos_atribuir
+# Baseline "zerar" (ticket 11): estende o serviço e adiciona o wizard/guarda.
+from . import acessos_zerar
 from . import acessos_menu

@@ -17,6 +17,9 @@ TIPOS_OPERACAO = [
     ('retirar', 'Retirar perfil'),
     ('trocar', 'Trocar perfis'),
     ('reaplicar', 'Reaplicar perfil'),
+    # Operação de baseline (ticket 11): um resumo sem pessoa + uma entrada
+    # por usuário cujos grupos foram removidos.
+    ('zerar', 'Zerar acessos (baseline)'),
 ]
 
 
@@ -34,7 +37,9 @@ class AcessosHistorico(models.Model):
         default=lambda self: self.env.user,
     )
     usuario_id = fields.Many2one(
-        'res.users', string='Pessoa afetada', required=True, index=True,
+        'res.users', string='Pessoa afetada', index=True,
+        help='Vazio apenas na entrada de resumo do zerar (operação sobre '
+             'todos os usuários internos de uma vez).',
     )
     perfil_ids = fields.Many2many(
         'acessos.perfil', string='Perfis envolvidos',

@@ -61,8 +61,10 @@
                         <div colspan="2" class="text-muted">
                             Pessoas que receberam este perfil pela ferramenta.
                             "Desatualizado" indica que a definição do perfil
-                            mudou; nada é propagado sozinho — reaplique pessoa
-                            a pessoa. Arquivar o perfil não revoga acessos.
+                            mudou ou que a pessoa não possui mais os grupos
+                            aplicados; nada é propagado sozinho — reaplique
+                            pessoa a pessoa. Arquivar o perfil não revoga
+                            acessos.
                         </div>
                         <field name="vinculo_ids" readonly="1" nolabel="1">
                             <list create="false" delete="false">

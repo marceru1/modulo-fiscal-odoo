@@ -60,6 +60,9 @@
         'views/web_login_cleanup.xml',
         'views/pos_order_report_analise_views.xml',
         'views/consulta_vendas_caixa_dia_views.xml',
+        # gestao-acessos-por-funcao: operação de baseline "zerar" (ticket 11).
+        # Carregada ANTES da lista Pessoas — a lista referencia esta action.
+        'views/acessos_zerar_views.xml',
         # gestao-acessos-por-funcao: menu Acessos + lista Pessoas (leitura).
         'views/acessos_pessoas_views.xml',
         'views/acessos_consulta_views.xml',

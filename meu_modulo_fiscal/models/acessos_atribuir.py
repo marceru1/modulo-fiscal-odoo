@@ -87,7 +87,8 @@ class ResUsers(models.Model):
     acessos_perfis_resumo = fields.Char(
         string='Perfis', compute='_compute_acessos_perfis_resumo',
         help='Perfis aplicados pela ferramenta. "(desatualizado)" indica que '
-             'a definição do perfil mudou e a pessoa ainda não foi reaplicada.',
+             'a definição do perfil mudou ou que a pessoa não possui mais os '
+             'grupos aplicados.',
     )
 
     def _compute_acessos_perfis_resumo(self):

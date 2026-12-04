@@ -35,3 +35,4 @@ from . import test_acessos_previa
 from . import test_acessos_aplicacao
 from . import test_acessos_retirada
 from . import test_acessos_reaplicacao
+from . import test_acessos_zerar

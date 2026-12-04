@@ -34,6 +34,8 @@
                         domain="[('tipo', '=', 'trocar')]"/>
                 <filter name="reaplicar" string="Reaplicações"
                         domain="[('tipo', '=', 'reaplicar')]"/>
+                <filter name="zerar" string="Zeragens (baseline)"
+                        domain="[('tipo', '=', 'zerar')]"/>
                 <group expand="0" string="Agrupar por">
                     <filter name="group_usuario" string="Pessoa"
                             context="{'group_by': 'usuario_id'}"/>
@@ -101,8 +103,8 @@
                 Nenhuma operação registrada
             </p>
             <p>
-                Aplicar, retirar, trocar e reaplicar perfis geram um registro
-                aqui na mesma transação da mudança.
+                Aplicar, retirar, trocar, reaplicar perfis e zerar o baseline
+                geram um registro aqui na mesma transação da mudança.
             </p>
         </field>
     </record>

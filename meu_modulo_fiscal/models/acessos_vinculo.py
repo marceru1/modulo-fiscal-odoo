@@ -3,7 +3,9 @@
 
 É o que permite saber o que a ferramenta aplicou (e, portanto, o que ela
 pode retirar), distinguir grupos com perfil de grupos de origem desconhecida
-e sinalizar integrantes desatualizados quando a definição do perfil muda.
+e sinalizar integrantes desatualizados quando a definição do perfil muda ou
+quando a pessoa deixa de possuir os grupos aplicados (por exemplo, após o
+zerar do baseline).
 
 ``grupos_aplicados_ids`` é o retrato dos grupos CONTROLADOS (a definição do
 perfil) no momento da aplicação. Os grupos herdados que o Odoo materializa
@@ -37,8 +39,10 @@ class AcessosVinculo(models.Model):
     desatualizado = fields.Boolean(
         string='Desatualizado',
         compute='_compute_desatualizado',
-        help='Os grupos aplicados diferem da definição atual do perfil. Nada '
-             'muda sozinho: o administrador decide reaplicar, pessoa a pessoa.',
+        help='Os grupos aplicados diferem da definição atual do perfil, ou a '
+             'pessoa não possui mais os grupos que o perfil aplicou (por '
+             'exemplo, após o zerar). Nada muda sozinho: o administrador '
+             'decide reaplicar, pessoa a pessoa.',
     )
 
     _sql_constraints = [
@@ -46,12 +50,17 @@ class AcessosVinculo(models.Model):
          'A pessoa já possui este perfil aplicado.'),
     ]
 
-    @api.depends('grupos_aplicados_ids', 'perfil_id.groups_ids', 'perfil_id.active')
+    @api.depends(
+        'grupos_aplicados_ids', 'perfil_id.groups_ids', 'perfil_id.active',
+        'usuario_id.groups_id',
+    )
     def _compute_desatualizado(self):
         for vinculo in self:
+            aplicados = set(vinculo.grupos_aplicados_ids.ids)
+            definicao = set(vinculo.perfil_id.groups_ids.ids)
+            presentes = set(vinculo.usuario_id.groups_id.ids)
             vinculo.desatualizado = (
-                set(vinculo.grupos_aplicados_ids.ids)
-                != set(vinculo.perfil_id.groups_ids.ids)
+                aplicados != definicao or not aplicados.issubset(presentes)
             )
 
     def action_reaplicar(self):
