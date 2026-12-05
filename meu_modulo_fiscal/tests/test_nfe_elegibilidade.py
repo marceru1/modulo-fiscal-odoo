@@ -75,8 +75,25 @@ class TestNfeElegibilidade(NfeTransferMixin, TransactionCase):
         picking = self._criar_transferencia(self.tipo_interno)
         picking.x_nfe_filial_id = False
 
-        with self.assertRaisesRegex(UserError, "Filial destinatária"):
+        with self.assertRaisesRegex(UserError, "Cliente"):
             picking.nfe_verificar_elegibilidade()
+
+    def test_rejeita_sem_checkbox_emitir_nfe(self):
+        picking = self._criar_transferencia(self.tipo_interno)
+        picking.x_emitir_nfe = False
+
+        with self.assertRaisesRegex(UserError, "Emitir NF-e"):
+            picking.nfe_verificar_elegibilidade()
+
+    def test_aba_nfe_do_picking_tem_checkbox_e_campos(self):
+        arch = self.env.ref(
+            'meu_modulo_fiscal.view_picking_form_inherit_nfe'
+        ).arch
+
+        for campo in ('x_emitir_nfe', 'x_nfe_tipo_operacao', 'x_nfe_cfop',
+                      'x_nfe_natureza_operacao', 'x_nfe_filial_id',
+                      'x_nfe_forma_pagamento'):
+            self.assertIn('name="%s"' % campo, arch, "campo %s na aba NF-e" % campo)
 
     def test_rejeita_devolucao(self):
         origem = self._criar_transferencia(self.tipo_interno)

@@ -107,20 +107,22 @@ class TestNfeConfig(TransactionCase):
     def test_aba_nfe_cria_e_grava_a_mesma_configuracao(self):
         """Fonte única: a aba escreve no nfe.config da empresa."""
         self.empresa_a.x_nfe_razao_social = 'LOJAS 20+ ROUPAS E ACESSORIOS LTDA'
-        self.empresa_a.x_nfe_bairro = 'Centro'
+        self.empresa_a.x_nfe_ibge_municipio = '1302702'
 
         config = self.env['nfe.config'].search(
             [('company_id', '=', self.empresa_a.id)]
         )
         self.assertEqual(len(config), 1)
         self.assertEqual(config.razao_social, 'LOJAS 20+ ROUPAS E ACESSORIOS LTDA')
-        self.assertEqual(config.bairro, 'Centro')
+        self.assertEqual(config.ibge_municipio, '1302702')
 
     def test_aba_nfe_le_a_configuracao_existente(self):
-        config = self._criar_config(razao_social='Razão existente', bairro='Bairro X')
+        config = self._criar_config(
+            razao_social='Razão existente', ibge_municipio='1302702',
+        )
 
         self.assertEqual(self.empresa_a.x_nfe_razao_social, 'Razão existente')
-        self.assertEqual(self.empresa_a.x_nfe_bairro, 'Bairro X')
+        self.assertEqual(self.empresa_a.x_nfe_ibge_municipio, '1302702')
         self.assertEqual(
             self.env.ref('meu_modulo_fiscal.action_nfe_config').res_model,
             'nfe.config',
@@ -162,7 +164,7 @@ class TestNfeConfig(TransactionCase):
 
         self.empresa_a.write({
             'x_nfe_razao_social': 'Razão NF-e',
-            'x_nfe_logradouro': 'Rua Outra',
+            'x_nfe_ibge_municipio': '1302702',
             'x_nfe_ambiente': 'homologacao',
         })
 
@@ -234,10 +236,20 @@ class TestNfeConfig(TransactionCase):
         ).arch
 
         self.assertIn('name="fiscal_nfe"', arch)
-        for campo in ('x_nfe_razao_social', 'x_nfe_cnpj', 'x_nfe_ie',
-                      'x_nfe_ind_ie_dest', 'x_nfe_crt', 'x_nfe_bairro',
-                      'x_nfe_ibge_municipio', 'x_nfe_cep', 'x_nfe_conferida'):
+        for campo in ('x_nfe_razao_social', 'x_nfe_nome_fantasia',
+                      'x_nfe_ind_ie_dest', 'x_nfe_crt',
+                      'x_nfe_ibge_municipio', 'x_nfe_conferida'):
             self.assertIn('name="%s"' % campo, arch, "campo %s na aba" % campo)
+        for campo in ('x_nfe_cnpj', 'x_nfe_ie', 'x_nfe_telefone',
+                      'x_nfe_email_fiscal', 'x_nfe_inscricao_municipal',
+                      'x_nfe_isuf', 'x_nfe_logradouro', 'x_nfe_numero',
+                      'x_nfe_complemento', 'x_nfe_bairro', 'x_nfe_municipio',
+                      'x_nfe_uf', 'x_nfe_cep', 'x_nfe_natureza_operacao',
+                      'x_nfe_cfop'):
+            self.assertNotIn(
+                'name="%s"' % campo, arch,
+                "campo %s não deve mais estar na aba NF-e" % campo,
+            )
 
         arch_nfce = self.env.ref(
             'meu_modulo_fiscal.view_company_form_inherit_fiscal'

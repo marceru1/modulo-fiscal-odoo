@@ -112,11 +112,12 @@ class TestNfeDivergencia(NfeTransferMixin, TransactionCase):
         })
         ncm = self.env['br.ncm'].search([], limit=1)
         outro.x_ncm_id = ncm
+        nota.picking_id.x_nfe_cfop = '5151'
         config = self.env['nfe.config'].search(
             [('company_id', '=', nota.company_id.id)]
         )
         config.write({
-            'cfop': '5151', 'icms_cst_csosn': '00', 'origem': '1',
+            'icms_cst_csosn': '00', 'origem': '1',
             'pis_cst': '01', 'cofins_cst': '01',
         })
         self._move_realizado(nota).write({'product_id': outro.id})

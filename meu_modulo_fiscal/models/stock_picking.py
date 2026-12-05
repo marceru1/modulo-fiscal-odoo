@@ -18,8 +18,8 @@ Fonte (Odoo 18, ``addons/stock/models/stock_picking.py``):
   - ``stock.move.state``                 → stock_move.py:109
 """
 
-from odoo import _, fields, models
-from odoo.exceptions import UserError
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError, ValidationError
 
 # DEC-006: na instalação (banco grupo20mais, 17/11/2026) o envio para a filial
 # é o tipo de operação `internal` — "Transferências internas", sequências INT
@@ -34,11 +34,38 @@ class StockPicking(models.Model):
 
     x_nfe_filial_id = fields.Many2one(
         'res.company',
-        string="Filial destinatária",
+        string="Cliente",
         index='btree_not_null',
-        help="Empresa filial que recebe esta transferência. Necessária para "
-             "preparar a NF-e modelo 55; não altera locais, rotas nem a "
+        help="Empresa que recebe esta transferência (cliente da NF-e). "
+             "A nota puxa a localização dela. Não altera locais, rotas nem a "
              "empresa emitente da movimentação.",
+    )
+    x_emitir_nfe = fields.Boolean(
+        string="Emitir NF-e",
+        help="Marque para preparar a NF-e modelo 55 desta transferência. "
+             "Os dados da operação aparecem abaixo.",
+    )
+    x_nfe_tipo_operacao = fields.Selection(
+        [('0', '0 - Entrada'), ('1', '1 - Saída')],
+        string="Tipo de operação",
+        default='1',
+        required=True,
+    )
+    x_nfe_cfop = fields.Char(
+        string="CFOP",
+        default='5152',
+        size=4,
+        help="CFOP da operação. Padrão 5152 (transferência estadual).",
+    )
+    x_nfe_natureza_operacao = fields.Char(
+        string="Natureza da operação",
+        default="Transferência de mercadoria",
+    )
+    x_nfe_forma_pagamento = fields.Selection(
+        [('0', '0 - À vista'), ('1', '1 - A prazo'), ('2', '2 - Outros')],
+        string="Forma de pagamento",
+        default='2',
+        required=True,
     )
     # Vínculo de leitura com a nota (uma por picking — DEC-004). Computed não
     # armazenado: a fonte da verdade é o unique em nfe.documento.picking_id.
@@ -78,9 +105,11 @@ class StockPicking(models.Model):
                 _("A operação '%s' não é um envio para filial.", self.picking_type_id.display_name)
             )
         if not self.x_nfe_filial_id:
-            motivos.append(_("Informe a Filial destinatária na transferência."))
+            motivos.append(_("Informe o Cliente (empresa destinatária) na transferência."))
         if self.return_id:
             motivos.append(_("Devoluções não são origem de NF-e nesta versão."))
+        if not self.x_emitir_nfe:
+            motivos.append(_("Marque 'Emitir NF-e' na transferência para preparar a nota."))
         if not self._nfe_moves_realizados():
             motivos.append(_("A transferência não tem quantidade realizada para os produtos."))
         return motivos
@@ -108,6 +137,13 @@ class StockPicking(models.Model):
         return self.move_ids.filtered(
             lambda move: move.state == 'done' and not move.scrapped and move.quantity > 0
         )
+
+    @api.constrains('x_nfe_cfop')
+    def _check_x_nfe_cfop(self):
+        for picking in self:
+            cfop = (picking.x_nfe_cfop or '').strip()
+            if cfop and (len(cfop) != 4 or not cfop.isdigit()):
+                raise ValidationError(_("O CFOP deve ter 4 dígitos numéricos."))
 
     # ── Ações ────────────────────────────────────────────────────────────────
     def action_nfe_emitir(self):

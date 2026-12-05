@@ -89,8 +89,9 @@ class TestNfeEmissao(NfeTransferMixin, TransactionCase):
         self.assertEqual(carga['emitente']['cnpj'], nota.emitente_cnpj)
         self.assertEqual(carga['destinataria']['cnpj'], nota.destinataria_cnpj)
         self.assertEqual(carga['ambiente'], 'homologacao')
-        self.assertEqual(carga['operacao']['natureza'], 'Transferência para filial')
-        self.assertEqual(carga['pagamento']['forma'], 'sem_pagamento')
+        self.assertEqual(carga['operacao']['natureza'], 'Transferência de mercadoria')
+        self.assertEqual(carga['operacao']['tipo_operacao'], '1')
+        self.assertEqual(carga['pagamento']['forma'], '2')
         self.assertEqual(carga['pagamento']['valor'], 0.0)
         self.assertEqual(carga['observacoes'], 'Carga conferida')
 

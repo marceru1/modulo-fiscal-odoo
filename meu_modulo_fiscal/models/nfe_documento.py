@@ -15,6 +15,8 @@ Dados do documento são SNAPSHOT: preenchidos na primeira preparação e não
 recalculados ao reabrir (tickets 05 e 07 completam os valores).
 """
 
+import re
+
 from psycopg2 import IntegrityError
 
 from odoo import _, api, fields, models
@@ -34,6 +36,12 @@ NFE_STATE_SELECTION = [
     ('rascunho', 'Rascunho'),
     ('validada', 'Validada'),
 ]
+
+# Sigla da UF → código IBGE usado no nfe.config/snapshot.
+UF_POR_SIGLA = {
+    rotulo.split(' - ')[0].strip().upper(): codigo
+    for codigo, rotulo in UF_IBGE_SELECTION
+}
 
 
 class NfeDocumento(models.Model):
@@ -101,6 +109,10 @@ class NfeDocumento(models.Model):
     ambiente = fields.Selection(AMBIENTE_SELECTION, string="Ambiente")
     serie = fields.Integer(string="Série")
     natureza_operacao = fields.Char(string="Natureza da operação")
+    tipo_operacao = fields.Selection(
+        [('0', '0 - Entrada'), ('1', '1 - Saída')],
+        string="Tipo de operação", default='1',
+    )
     finalidade = fields.Selection(FINALIDADE_SELECTION, string="Finalidade")
 
     # ── Snapshot fiscal da destinatária (config da filial, ticket 07) ────────
@@ -142,9 +154,14 @@ class NfeDocumento(models.Model):
     )
     transportadora = fields.Char(string="Transportadora")
     forma_pagamento = fields.Selection(
-        selection=[('sem_pagamento', 'Sem pagamento')],
+        selection=[
+            ('sem_pagamento', 'Sem pagamento'),
+            ('0', '0 - À vista'),
+            ('1', '1 - A prazo'),
+            ('2', '2 - Outros'),
+        ],
         string="Forma de pagamento",
-        default='sem_pagamento',
+        default='2',
         required=True,
     )
     valor_pagamento = fields.Monetary(
@@ -357,6 +374,7 @@ class NfeDocumento(models.Model):
             'serie': self.serie,
             'operacao': {
                 'natureza': self.natureza_operacao,
+                'tipo_operacao': self.tipo_operacao,
                 'finalidade': self.finalidade,
             },
             'itens': [
@@ -692,7 +710,10 @@ class NfeDocumento(models.Model):
             [('company_id', '=', empresa.id)], limit=1
         )
 
-    # Campos de identificação/endereço copiados da aba NF-e para o snapshot.
+    # Campos do snapshot por empresa. Identificação e endereço vêm do cadastro
+    # nativo (Informações gerais); razão social/fantasia/CRT/indIEDest/CNAE/
+    # IEST/IBGE continuam no nfe.config porque não têm equivalente nativo (ou
+    # o nome de exibição pode carregar sufixo interno da filial).
     CAMPOS_SNAPSHOT_EMPRESA = (
         'razao_social', 'nome_fantasia', 'cnpj', 'ie', 'ind_ie_dest', 'crt',
         'telefone', 'email_fiscal', 'inscricao_municipal', 'cnae', 'iest', 'isuf',
@@ -701,14 +722,73 @@ class NfeDocumento(models.Model):
     )
 
     @api.model
-    def _nfe_vals_snapshot_empresa(self, prefixo, config):
+    def _nfe_cadastro_nativo(self, config, empresa=None):
+        """Dados de identificação/endereço: nativo primeiro, config de fallback.
+
+        O fallback mantém notas/configurações antigas funcionando enquanto o
+        cadastro nativo não estiver completo. Campos sem equivalente nativo
+        (razão social, fantasia, CRT, indIEDest, CNAE, IEST, IBGE) continuam
+        vindo exclusivamente do ``nfe.config``.
+        """
+        empresa = empresa or (
+            config.company_id if config else self.env['res.company']
+        )
+        # O snapshot é copiado para a nota; o usuário que prepara pode não ter
+        # leitura direta de res.company/res.partner (ex.: só Estoque). O sudo
+        # copia apenas os dados fiscais — a nota é o que fica legível.
+        empresa = empresa.sudo()
+        partner = empresa.partner_id if empresa else self.env['res.partner'].sudo()
+        dados = {
+            campo: (config[campo] if config else False)
+            for campo in self.CAMPOS_SNAPSHOT_EMPRESA
+        }
+
+        def escolher(nativo, legado, normalizar=None):
+            nativo = nativo or ''
+            if nativo:
+                return normalizar(nativo) if normalizar else nativo
+            legado = config[legado] if config else False
+            if legado and normalizar:
+                return normalizar(legado)
+            return legado
+
+        dados.update({
+            'cnpj': escolher(
+                partner.vat, 'cnpj',
+                lambda valor: re.sub(r'\D', '', valor),
+            ),
+            'ie': escolher(empresa.l10n_br_ie_code, 'ie'),
+            'telefone': escolher(partner.phone, 'telefone'),
+            'email_fiscal': escolher(partner.email, 'email_fiscal'),
+            'inscricao_municipal': escolher(
+                empresa.l10n_br_im_code, 'inscricao_municipal',
+            ),
+            'isuf': escolher(partner.l10n_br_isuf_code, 'isuf'),
+            'logradouro': escolher(partner.street_name, 'logradouro'),
+            'numero': escolher(partner.street_number, 'numero'),
+            'complemento': escolher(partner.street_number2, 'complemento'),
+            'bairro': escolher(partner.street2, 'bairro'),
+            'municipio': escolher(partner.city, 'municipio'),
+            'uf': escolher(
+                UF_POR_SIGLA.get((partner.state_id.code or '').upper()), 'uf',
+            ),
+            'cep': escolher(
+                partner.zip, 'cep',
+                lambda valor: re.sub(r'\D', '', valor),
+            ),
+        })
+        return dados
+
+    @api.model
+    def _nfe_vals_snapshot_empresa(self, prefixo, config, empresa=None):
         """Snapshot de identificação/endereço de uma empresa.
 
-        Fonte única: a configuração NF-e da empresa (aba NF-e). Campo ausente
-        fica ausente — nunca um valor fictício (spec 6.1).
+        Fonte: cadastro nativo, com fallback para o ``nfe.config`` legado.
+        Campo ausente fica ausente — nunca um valor fictício (spec 6.1).
         """
+        dados = self._nfe_cadastro_nativo(config, empresa)
         return {
-            '%s_%s' % (prefixo, campo): config[campo]
+            '%s_%s' % (prefixo, campo): dados[campo]
             for campo in self.CAMPOS_SNAPSHOT_EMPRESA
         }
 
@@ -719,11 +799,17 @@ class NfeDocumento(models.Model):
         Ambiente e série vêm SEMPRE da remetente: a filial não determina
         ambiente/série da nota (spec 6.1).
         """
-        vals = self._nfe_vals_snapshot_empresa('emitente', config)
+        vals = self._nfe_vals_snapshot_empresa(
+            'emitente', config, picking.company_id,
+        )
         vals.update({
             'ambiente': config.ambiente,
             'serie': config.serie,
-            'natureza_operacao': config.natureza_operacao,
+            'natureza_operacao': (
+                picking.x_nfe_natureza_operacao or config.natureza_operacao
+            ),
+            'tipo_operacao': picking.x_nfe_tipo_operacao or '1',
+            'forma_pagamento': picking.x_nfe_forma_pagamento or '2',
             'finalidade': config.finalidade,
         })
         return vals
@@ -732,7 +818,7 @@ class NfeDocumento(models.Model):
     def _nfe_vals_destinataria(self, picking):
         empresa = picking.x_nfe_filial_id
         config = self._nfe_config_da_empresa(empresa)
-        return self._nfe_vals_snapshot_empresa('destinataria', config)
+        return self._nfe_vals_snapshot_empresa('destinataria', config, empresa)
 
     @api.model
     def _nfe_linha_vals(self, move, config=None):
@@ -771,7 +857,7 @@ class NfeDocumento(models.Model):
             'descricao': move.product_id.display_name,
             'ncm': move.product_id.x_ncm_id.code,
             'origem': config.origem,
-            'cfop': config.cfop,
+            'cfop': move.picking_id.x_nfe_cfop or config.cfop,
             'icms_cst_csosn': config.icms_cst_csosn,
             'pis_cst': config.pis_cst,
             'cofins_cst': config.cofins_cst,

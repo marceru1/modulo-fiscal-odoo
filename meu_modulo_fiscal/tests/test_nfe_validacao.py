@@ -45,8 +45,24 @@ class TestNfeValidacao(NfeTransferMixin, TransactionCase):
 
     # ── Pendências ───────────────────────────────────────────────────────────
     def test_pendencias_por_campo_e_por_item(self):
-        self.env.company.write({'x_cnpj': False, 'x_ie': False})
+        # Zera também o cadastro nativo: ele é a fonte primária do snapshot.
+        self.env.company.partner_id.write({
+            'vat': False,
+            'phone': False,
+            'email': False,
+            'street': False,
+            'street2': False,
+            'city': False,
+            'state_id': False,
+            'zip': False,
+            'l10n_br_isuf_code': False,
+        })
+        self.env.company.write({
+            'l10n_br_ie_code': False,
+            'l10n_br_im_code': False,
+        })
         picking = self._criar_transferencia()
+        picking.x_nfe_cfop = False  # força a pendência de CFOP neste cenário
         nota = self.env['nfe.documento']._nfe_obter_ou_criar(picking)
 
         acao = nota.nfe_validar()
@@ -91,7 +107,7 @@ class TestNfeValidacao(NfeTransferMixin, TransactionCase):
         nota.nfe_validar()
 
         self.assertEqual(nota.state, 'rascunho')
-        self.assertIn("Filial destinatária", nota.pendencias)
+        self.assertIn("Cliente", nota.pendencias)
 
     # ── Validação por PAPEL (amenda 18/11 — critérios 14 e 19) ──────────────
     def test_destinataria_sem_crt_serie_ou_ambiente_valida(self):
