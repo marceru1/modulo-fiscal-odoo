@@ -69,4 +69,43 @@
         border-color: #e3e3e3;
         color: #9aa0a6;
     }
+
+    // ── Chips de origem (DEC-014) ────────────────────────────────────────
+    // Sempre com ícone + texto: a cor é reforço, não a única informação.
+    .o_acessos_origens {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+
+    .o_acessos_origem {
+        background: #fff;
+    }
+
+    // Perfil da ferramenta — verde-azulado.
+    .o_acessos_origem_perfil {
+        background: #e2f4f1;
+        border-color: #8ac7bd;
+        color: #0b5d55;
+    }
+
+    // Grupo nativo do Odoo — laranja.
+    .o_acessos_origem_grupo {
+        background: #fdf0e3;
+        border-color: #e6b98c;
+        color: #8a4b12;
+    }
+
+    // ACL sem grupo — distinta das duas (DEC-005), com borda tracejada.
+    .o_acessos_origem_sem_grupo {
+        background: #eeecfb;
+        border-color: #b3a9e8;
+        border-style: dashed;
+        color: #443a8f;
+    }
+
+    .o_acessos_origem_via {
+        font-size: 0.72rem;
+        opacity: 0.85;
+    }
 }

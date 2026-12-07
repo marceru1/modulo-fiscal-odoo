@@ -149,4 +149,73 @@ for (const classe of ["o_acessos_chip_ligado", "o_acessos_chip_apagado"]) {
 assert(scss.includes(".o_acessos_matriz"), "estilos escopados na matriz");
 console.log("✓ 6: chips estilizados e escopados");
 
+// ── 7: chips de origem (ticket 02) — texto + ícone, três estilos ─────────
+assert(xml.includes("linha.origens"), "template renderiza os chips de origem");
+assert(xml.includes("tituloOrigem(origem)"), "chip de origem tem tooltip");
+assert(xml.includes("rotuloOrigem(origem)"), "chip de origem tem texto visível");
+assert(xml.includes("iconeOrigem(origem.tipo)"), "chip de origem tem ícone");
+
+const classeOrigem = new Function("tipo", extractBody(js, "classeOrigem(tipo)"));
+assert.strictEqual(classeOrigem("perfil"), "o_acessos_origem_perfil");
+assert.strictEqual(classeOrigem("grupo"), "o_acessos_origem_grupo");
+assert.strictEqual(classeOrigem("sem_grupo"), "o_acessos_origem_sem_grupo");
+
+const iconeOrigem = new Function("tipo", extractBody(js, "iconeOrigem(tipo)"));
+for (const tipo of ["perfil", "grupo", "sem_grupo"]) {
+    assert(iconeOrigem(tipo), `ícone definido para ${tipo}`);
+}
+
+const rotuloTipoOrigem = new Function(
+    "tipo", extractBody(js, "rotuloTipoOrigem(tipo)")
+);
+const rotuloOrigem = new Function(
+    "rotuloTipoOrigem",
+    `return function (origem) {${extractBody(js, "rotuloOrigem(origem)")}};`
+)(rotuloTipoOrigem);
+assert.strictEqual(
+    rotuloOrigem({ tipo: "perfil", rotulo: "Operação de caixa" }),
+    "Perfil: Operação de caixa"
+);
+assert.strictEqual(
+    rotuloOrigem({ tipo: "grupo", rotulo: "Point of Sale / User" }),
+    "Grupo: Point of Sale / User"
+);
+assert.strictEqual(rotuloOrigem({ tipo: "sem_grupo" }), "ACL sem grupo");
+
+const textoOperacoes = new Function(
+    "operacoes", `const OPERACOES_CRUD = ${arrayMatch[1]};${extractBody(js, "textoOperacoes(operacoes)")}`
+);
+assert.strictEqual(
+    textoOperacoes(["unlink", "read", "write"]),
+    "Consultar, Editar, Excluir",
+    "tooltip lista as operações na ordem CRUD"
+);
+
+const tituloOrigem = new Function(
+    "textoOperacoes",
+    `return function (origem) {${extractBody(js, "tituloOrigem(origem)")}};`
+)(textoOperacoes);
+const titulo = tituloOrigem({
+    tipo: "grupo",
+    rotulo: "Point of Sale / User",
+    via: ["Point of Sale / Administrator"],
+    operacoes: ["read", "write"],
+});
+assert(titulo.includes("herdado de Point of Sale / Administrator"), "via de herança no tooltip");
+assert(titulo.includes("concede Consultar, Editar"), "operações no tooltip");
+assert(
+    tituloOrigem({ tipo: "sem_grupo", via: [], operacoes: ["read"] })
+        .includes("inclusive portal/público"),
+    "ACL sem grupo avisa que vale para todos"
+);
+
+for (const classe of [
+    "o_acessos_origem_perfil",
+    "o_acessos_origem_grupo",
+    "o_acessos_origem_sem_grupo",
+]) {
+    assert(scss.includes(`.${classe}`), `estilo de origem ${classe} definido`);
+}
+console.log("✓ 7: chips de origem (perfil, grupo, ACL sem grupo) com texto e ícone");
+
 console.log("\nTodos os contratos da matriz de acessos passaram.");

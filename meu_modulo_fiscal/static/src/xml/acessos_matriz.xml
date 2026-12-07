@@ -37,6 +37,7 @@
                                     class="o_acessos_coluna_operacao">
                                     <span t-esc="op.rotulo"/>
                                 </th>
+                                <th scope="col">Origem do direito</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -55,6 +56,20 @@
                                         <i t-att-class="op.icone"
                                            aria-hidden="true"/>
                                         <span t-esc="op.rotulo"/>
+                                    </span>
+                                </td>
+                                <td class="o_acessos_origens">
+                                    <span t-foreach="linha.origens || []"
+                                          t-as="origem"
+                                          t-key="origem.tipo + '|' + origem.rotulo"
+                                          t-attf-class="o_acessos_chip o_acessos_origem {{ classeOrigem(origem.tipo) }}"
+                                          t-att-title="tituloOrigem(origem)">
+                                        <i t-att-class="iconeOrigem(origem.tipo)"
+                                           aria-hidden="true"/>
+                                        <span t-esc="rotuloOrigem(origem)"/>
+                                        <span t-if="origem.via && origem.via.length"
+                                              class="o_acessos_origem_via"
+                                              t-esc="' (herdado de ' + origem.via.join(', ') + ')'"/>
                                     </span>
                                 </td>
                             </tr>

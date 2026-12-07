@@ -47,6 +47,74 @@ export function resumoArea(quantidade) {
     return quantidade === 1 ? "1 modelo" : `${quantidade} modelos`;
 }
 
+/**
+ * Classe do chip de ORIGEM (DEC-014): perfil da ferramenta (verde-azulado),
+ * grupo nativo (laranja) e ACL sem grupo (cor distinta das duas).
+ */
+export function classeOrigem(tipo) {
+    if (tipo === "perfil") {
+        return "o_acessos_origem_perfil";
+    }
+    if (tipo === "grupo") {
+        return "o_acessos_origem_grupo";
+    }
+    return "o_acessos_origem_sem_grupo";
+}
+
+/** Ícone do chip de origem — a cor nunca carrega o significado sozinha. */
+export function iconeOrigem(tipo) {
+    if (tipo === "perfil") {
+        return "fa fa-user-circle";
+    }
+    if (tipo === "grupo") {
+        return "fa fa-users";
+    }
+    return "fa fa-unlock";
+}
+
+/** Type word of the origin chip, always shown next to the icon. */
+export function rotuloTipoOrigem(tipo) {
+    if (tipo === "perfil") {
+        return "Perfil";
+    }
+    if (tipo === "grupo") {
+        return "Grupo";
+    }
+    return "ACL sem grupo";
+}
+
+/** Texto visível do chip de origem ("Perfil: Operação de caixa"). */
+export function rotuloOrigem(origem) {
+    if (origem.tipo === "sem_grupo") {
+        return "ACL sem grupo";
+    }
+    return `${rotuloTipoOrigem(origem.tipo)}: ${origem.rotulo}`;
+}
+
+/** Operações de um chip, na ordem CRUD ("Consultar, Editar"). */
+export function textoOperacoes(operacoes) {
+    const conjunto = new Set(operacoes || []);
+    return OPERACOES_CRUD.filter((op) => conjunto.has(op.chave))
+        .map((op) => op.rotulo)
+        .join(", ");
+}
+
+/** Tooltip do chip de origem: herança, operações e o limite da ACL sem grupo. */
+export function tituloOrigem(origem) {
+    const partes = [];
+    if (origem.via && origem.via.length) {
+        partes.push(`herdado de ${origem.via.join(", ")}`);
+    }
+    const operacoes = textoOperacoes(origem.operacoes);
+    if (operacoes) {
+        partes.push(`concede ${operacoes}`);
+    }
+    if (origem.tipo === "sem_grupo") {
+        partes.push("vale para todos os usuários, inclusive portal/público");
+    }
+    return partes.join(" · ");
+}
+
 export class AcessosMatrizField extends Component {
     static template = "meu_modulo_fiscal.AcessosMatrizField";
     static props = { ...standardFieldProps };

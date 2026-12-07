@@ -493,6 +493,80 @@ class AcessosServico(models.AbstractModel):
         }
 
     @api.model
+    def _perfis_por_grupo(self, grupos):
+        """Grupo efetivo → {perfil_id: nome} a partir da consulta da pessoa."""
+        mapa = {}
+        for grupo in grupos:
+            if grupo['perfil_ids']:
+                mapa[grupo['id']] = dict(zip(
+                    grupo['perfil_ids'], grupo['perfil_nomes'],
+                ))
+        return mapa
+
+    @api.model
+    def _origem_da_fonte(self, fonte, perfis_por_grupo):
+        """Classifica UMA fonte do direito (DEC-014).
+
+        ACL sem grupo tem chip próprio. Grupo da ACL controlado por um
+        vínculo da ferramenta é "perfil". Qualquer outro grupo é "grupo"
+        nativo — inclusive um grupo HERDADO de grupo de perfil, porque o
+        retrato do vínculo só prova o que a ferramenta aplicou.
+        """
+        if fonte['tipo'] == 'sem_grupo':
+            return {
+                'tipo': 'sem_grupo',
+                'rotulo': fonte['acl_name'],
+                'acl': fonte['acl_name'],
+                'via': [],
+            }
+        perfis = perfis_por_grupo.get(fonte['grupo_id'])
+        if perfis:
+            return {
+                'tipo': 'perfil',
+                'rotulo': ', '.join(perfis[pid] for pid in sorted(perfis)),
+                'acl': fonte['acl_name'],
+                'via': [],
+            }
+        via = (
+            list(fonte.get('via_grupo_nomes') or [])
+            if fonte.get('origem') == 'herdado' else []
+        )
+        return {
+            'tipo': 'grupo',
+            'rotulo': fonte['grupo_nome'],
+            'acl': fonte['acl_name'],
+            'via': via,
+        }
+
+    @api.model
+    def _origens_da_linha(self, operacoes, perfis_por_grupo):
+        """Chips de origem, deduplicados por (tipo, rótulo).
+
+        Cada chip acumula as operações que aquela fonte concede; a "via" de
+        herança é somada quando o mesmo grupo chega por caminhos diferentes.
+        """
+        origens = {}
+        for operacao in self.OPERACOES:
+            for fonte in operacoes[operacao]:
+                item = self._origem_da_fonte(fonte, perfis_por_grupo)
+                chave = (item['tipo'], item['rotulo'])
+                if chave not in origens:
+                    item['operacoes'] = []
+                    origens[chave] = item
+                atual = origens[chave]
+                if operacao not in atual['operacoes']:
+                    atual['operacoes'].append(operacao)
+                for via in item['via']:
+                    if via not in atual['via']:
+                        atual['via'].append(via)
+
+        peso = {'perfil': 0, 'grupo': 1, 'sem_grupo': 2}
+        return sorted(
+            origens.values(),
+            key=lambda item: (peso[item['tipo']], item['rotulo']),
+        )
+
+    @api.model
     def matriz_usuario(self, usuario_id):
         """Matriz da pessoa agrupada por área do catálogo.
 
@@ -502,6 +576,7 @@ class AcessosServico(models.AbstractModel):
         """
         self._exigir_administracao_acessos()
         dados = self.consulta_usuario(usuario_id)
+        perfis_por_grupo = self._perfis_por_grupo(dados['grupos'])
 
         linhas_por_area = {}
         for modelo in dados['modelos']:
@@ -514,6 +589,9 @@ class AcessosServico(models.AbstractModel):
                 'modelo': modelo['name'],
                 'descricao': modelo['descricao'] or '',
                 'direitos': direitos,
+                'origens': self._origens_da_linha(
+                    modelo['operacoes'], perfis_por_grupo,
+                ),
             })
 
         return {
