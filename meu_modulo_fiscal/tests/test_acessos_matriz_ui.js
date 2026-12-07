@@ -251,4 +251,25 @@ for (const classe of ["o_acessos_escopo", "o_acessos_escopo_especifico", "o_aces
 }
 console.log("✓ 8: escopo com rótulo claro, caveat e classificador sem eval");
 
+// ── 9: o template só alcança o que existe na INSTÂNCIA do componente ──────
+// Owl avalia as expressões contra `this`; helper importado no módulo não
+// aparece no escopo do template. Cada função chamada no XML precisa de um
+// método homônimo no componente (que delega ao helper puro).
+const chamadasNoTemplate = [
+    ...xml.matchAll(
+        /t-(?:esc|if|att-title|attf-class)="[^"]*(?<![.\w])([a-zA-Z_]\w*)\(/g
+    ),
+].map((m) => m[1]);
+const nomesChamados = [...new Set(chamadasNoTemplate)].filter(
+    (nome) => !["this", "state", "props"].includes(nome)
+);
+assert(nomesChamados.includes("classeChip"), "template chama classeChip");
+for (const nome of nomesChamados) {
+    assert(
+        new RegExp(`\\n    ${nome}\\(`).test(js),
+        `template chama ${nome}() — falta o método no componente`
+    );
+}
+console.log("✓ 9: todo helper do template existe como método do componente");
+
 console.log("\nTodos os contratos da matriz de acessos passaram.");

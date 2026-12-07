@@ -172,6 +172,46 @@ export class AcessosMatrizField extends Component {
     resumo(app) {
         return resumoArea(app.linhas.length);
     }
+
+    // ── Ponte para o template ────────────────────────────────────────────────
+    // Owl avalia as expressões do template contra a INSTÂNCIA do componente:
+    // funções importadas no módulo não estão no escopo. Estes métodos só
+    // delegam aos helpers puros (que ficam exportados para o teste Node).
+    classeChip(concedido) {
+        return classeChip(concedido);
+    }
+
+    tituloChip(operacao, concedido) {
+        return tituloChip(operacao, concedido);
+    }
+
+    textoOperacoes(operacoes) {
+        return textoOperacoes(operacoes);
+    }
+
+    classeOrigem(tipo) {
+        return classeOrigem(tipo);
+    }
+
+    iconeOrigem(tipo) {
+        return iconeOrigem(tipo);
+    }
+
+    rotuloOrigem(origem) {
+        return rotuloOrigem(origem);
+    }
+
+    tituloOrigem(origem) {
+        return tituloOrigem(origem);
+    }
+
+    classeEscopo(classe) {
+        return classeEscopo(classe);
+    }
+
+    tituloEscopo(escopo, caveat) {
+        return tituloEscopo(escopo, caveat);
+    }
 }
 
 registry.category("fields").add("acessos_matriz", {
