@@ -229,6 +229,12 @@
             # template usa a classe/handler registrados no JS.
             'meu_modulo_fiscal/static/src/js/rastreio_produto.js',
             'meu_modulo_fiscal/static/src/xml/rastreio_produto.xml',
+            # acessos-consulta-matriz: widget do campo Json `matriz` nos
+            # formulários de acessos. Só backend — NUNCA no bundle do POS.
+            # JS antes do XML — o template usa os helpers do componente.
+            'meu_modulo_fiscal/static/src/js/acessos_matriz.js',
+            'meu_modulo_fiscal/static/src/xml/acessos_matriz.xml',
+            'meu_modulo_fiscal/static/src/css/acessos_matriz.scss',
         ],
     },
     'installable': True,

@@ -27,6 +27,19 @@ class AcessosConsultaPessoa(models.TransientModel):
     acessos_texto = fields.Text(
         string='Concessões por modelo', compute='_compute_dados',
     )
+    matriz = fields.Json(
+        string='Matriz de acessos', compute='_compute_matriz',
+    )
+
+    @api.depends('usuario_id')
+    def _compute_matriz(self):
+        """Matriz por área (acessos-consulta-matriz): dados puros, sem HTML."""
+        servico = self.env['acessos.servico']
+        for wizard in self:
+            if not wizard.usuario_id:
+                wizard.matriz = False
+                continue
+            wizard.matriz = servico.matriz_usuario(wizard.usuario_id.id)
 
     @api.depends('usuario_id')
     def _compute_dados(self):
@@ -58,5 +71,10 @@ class ResUsers(models.Model):
             'res_model': 'acessos.consulta.pessoa',
             'view_mode': 'form',
             'target': 'new',
-            'context': {'default_usuario_id': self.id},
+            # A matriz precisa de largura: o core dimensiona o diálogo de
+            # `target: new` por `context.dialog_size` (action_service.js).
+            'context': {
+                'default_usuario_id': self.id,
+                'dialog_size': 'extra-large',
+            },
         }

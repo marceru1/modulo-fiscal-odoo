@@ -61,6 +61,16 @@ class TestAcessosPessoa(TransactionCase):
     def _modelo(self, dados, nome):
         return next(m for m in dados['modelos'] if m['name'] == nome)
 
+    def _matriz(self, usuario):
+        return self.env['acessos.servico'].matriz_usuario(usuario.id)
+
+    def _linha(self, matriz, modelo):
+        for app in matriz['apps']:
+            for linha in app['linhas']:
+                if linha['modelo'] == modelo:
+                    return linha
+        return None
+
     # ── Grupos efetivos e origem ─────────────────────────────────────────────
     def test_grupos_diretos_e_herdados(self):
         dados = self._consulta(self.gestor)
@@ -130,6 +140,44 @@ class TestAcessosPessoa(TransactionCase):
             [regra['name'] for regra in nfe['regras_globais']],
         )
 
+    # ── Matriz por área (acessos-consulta-matriz, ticket 01) ─────────────────
+    def test_matriz_agrupa_por_area_na_ordem_do_catalogo(self):
+        from ..models.acessos_modelo import AREAS
+
+        matriz = self._matriz(self.gestor)
+        ordem = [chave for chave, _rotulo in AREAS]
+        areas = [app['area'] for app in matriz['apps']]
+
+        self.assertEqual(matriz['modo'], 'pessoa')
+        self.assertEqual(matriz['pessoa']['id'], self.gestor.id)
+        self.assertEqual(areas, [area for area in ordem if area in areas])
+        self.assertTrue(all(app['linhas'] for app in matriz['apps']))
+        self.assertTrue(matriz['caveat'])
+
+    def test_matriz_direitos_crud_do_gestor(self):
+        linha = self._linha(self._matriz(self.gestor), 'pos.order')
+
+        self.assertTrue(linha['descricao'])
+        self.assertEqual(linha['direitos'], {
+            'read': True, 'create': True, 'write': True, 'unlink': True,
+        })
+
+    def test_matriz_so_modelos_com_direito(self):
+        matriz = self._matriz(self.simples)
+
+        # base.group_user não tem ACL em pos.order.
+        self.assertIsNone(self._linha(matriz, 'pos.order'))
+        # ACL sem grupo (br.ncm) concede a todos.
+        self.assertTrue(self._linha(matriz, 'br.ncm')['direitos']['read'])
+
+    def test_campo_matriz_do_wizard_calcula(self):
+        wizard = self.env['acessos.consulta.pessoa'].with_context(
+            default_usuario_id=self.gestor.id,
+        ).create({})
+
+        self.assertEqual(wizard.matriz['modo'], 'pessoa')
+        self.assertTrue(wizard.matriz['apps'])
+
     # ── Guarda ───────────────────────────────────────────────────────────────
     def test_nao_autorizado_recusado(self):
         with self.assertRaises(AccessError):
@@ -141,3 +189,14 @@ class TestAcessosPessoa(TransactionCase):
         publico = self.env.ref('base.public_user')
         with self.assertRaises(UserError):
             self._consulta(publico)
+
+    def test_matriz_nao_autorizado_recusada(self):
+        with self.assertRaises(AccessError):
+            self.env['acessos.servico'].with_user(
+                self.gestor,
+            ).matriz_usuario(self.simples.id)
+
+    def test_matriz_usuario_externo_recusado(self):
+        publico = self.env.ref('base.public_user')
+        with self.assertRaises(UserError):
+            self._matriz(publico)

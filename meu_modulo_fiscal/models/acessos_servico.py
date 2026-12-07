@@ -467,6 +467,70 @@ class AcessosServico(models.AbstractModel):
                 linhas.append(_('ACL sem grupo: %s', fonte['acl_name']))
         return '\n'.join(linhas)
 
+    # ── Matriz de consulta por área (acessos-consulta-matriz) ────────────────
+    # A matriz é LEITURA do estado nativo (DEC-002): ela transforma a saída de
+    # ``consulta_usuario`` em linhas prontas para o widget. Nenhuma ACL ou
+    # regra é criada; a guarda é a mesma.
+
+    @api.model
+    def _areas_da_matriz(self):
+        """Áreas do catálogo na ordem declarada no campo ``area``."""
+        return list(self.env['acessos.modelo']._fields['area'].selection)
+
+    @api.model
+    def _caveat_matriz(self):
+        """Limite de toda linha da matriz (DEC-005): nunca é omitido."""
+        return _('Outros filtros nativos podem se aplicar.')
+
+    @api.model
+    def _direitos_da_linha(self, operacoes):
+        """CRUD booleano: a operação existe se alguma fonte a concede."""
+        return {
+            'read': bool(operacoes['read']),
+            'create': bool(operacoes['create']),
+            'write': bool(operacoes['write']),
+            'unlink': bool(operacoes['unlink']),
+        }
+
+    @api.model
+    def matriz_usuario(self, usuario_id):
+        """Matriz da pessoa agrupada por área do catálogo.
+
+        Cada linha é um modelo com pelo menos um direito. Modelo não
+        instalado não aparece. O payload é dados puros (DEC-013): o widget
+        só renderiza.
+        """
+        self._exigir_administracao_acessos()
+        dados = self.consulta_usuario(usuario_id)
+
+        linhas_por_area = {}
+        for modelo in dados['modelos']:
+            if not self.env['ir.model']._get(modelo['name']):
+                continue
+            direitos = self._direitos_da_linha(modelo['operacoes'])
+            if not any(direitos.values()):
+                continue
+            linhas_por_area.setdefault(modelo['area'], []).append({
+                'modelo': modelo['name'],
+                'descricao': modelo['descricao'] or '',
+                'direitos': direitos,
+            })
+
+        return {
+            'modo': 'pessoa',
+            'caveat': self._caveat_matriz(),
+            'pessoa': dados['usuario'],
+            'apps': [
+                {
+                    'area': chave,
+                    'rotulo': rotulo,
+                    'linhas': linhas_por_area[chave],
+                }
+                for chave, rotulo in self._areas_da_matriz()
+                if linhas_por_area.get(chave)
+            ],
+        }
+
     # ── Perfis: concessões previstas por conjunto de grupos ─────────────────
     @api.model
     def concessoes_de_grupos(self, grupo_ids):

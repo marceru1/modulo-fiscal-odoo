@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <!-- Matriz de acessos (acessos-consulta-matriz). Asset de cliente do
+         backend: a raiz tem que ser <templates> e o nome do template usa o
+         nome do módulo Python (meu_modulo_fiscal.). Toda string vinda do
+         payload sai por t-esc — nomes de grupo/regra e domínio são texto
+         editável por admin (DEC-013). -->
+    <t t-name="meu_modulo_fiscal.AcessosMatrizField">
+        <div class="o_acessos_matriz">
+            <div t-if="!temDados" class="text-muted fst-italic">
+                Nenhum direito encontrado no catálogo para esta consulta.
+            </div>
+
+            <t t-else="">
+                <div t-foreach="apps" t-as="app" t-key="app.area"
+                     class="o_acessos_area">
+                    <button type="button" class="o_acessos_area_cabecalho"
+                            t-on-click="() => this.alternarArea(app.area)"
+                            t-att-aria-expanded="!estaRecolhida(app.area)">
+                        <i t-if="estaRecolhida(app.area)"
+                           class="fa fa-caret-right me-1" aria-hidden="true"/>
+                        <i t-else="" class="fa fa-caret-down me-1"
+                           aria-hidden="true"/>
+                        <strong t-esc="app.rotulo"/>
+                        <span class="text-muted small ms-2"
+                              t-esc="resumo(app)"/>
+                    </button>
+
+                    <table t-if="!estaRecolhida(app.area)"
+                           class="table table-sm o_acessos_tabela mb-0">
+                        <thead>
+                            <tr>
+                                <th scope="col">Modelo</th>
+                                <th scope="col" t-foreach="operacoes"
+                                    t-as="op" t-key="op.chave"
+                                    class="o_acessos_coluna_operacao">
+                                    <span t-esc="op.rotulo"/>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr t-foreach="app.linhas" t-as="linha"
+                                t-key="linha.modelo">
+                                <th scope="row" class="o_acessos_modelo">
+                                    <span t-esc="linha.descricao"/>
+                                    <code class="text-muted ms-1"
+                                          t-esc="linha.modelo"/>
+                                </th>
+                                <td t-foreach="operacoes" t-as="op"
+                                    t-key="op.chave"
+                                    class="o_acessos_coluna_operacao">
+                                    <span t-attf-class="o_acessos_chip {{ classeChip(linha.direitos[op.chave]) }}"
+                                          t-att-title="tituloChip(op.rotulo, linha.direitos[op.chave])">
+                                        <i t-att-class="op.icone"
+                                           aria-hidden="true"/>
+                                        <span t-esc="op.rotulo"/>
+                                    </span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </t>
+        </div>
+    </t>
+
+</templates>

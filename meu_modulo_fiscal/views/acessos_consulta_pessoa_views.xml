@@ -23,9 +23,14 @@
                     <group string="Grupos e origem">
                         <field name="grupos_texto" readonly="1" nolabel="1"/>
                     </group>
-                    <group string="Concessões por modelo">
-                        <field name="acessos_texto" readonly="1" nolabel="1"/>
-                    </group>
+                    <!-- Matriz por área (acessos-consulta-matriz, ticket 01):
+                         substitui a leitura em bloco de texto. O campo Text
+                         `acessos_texto` continua no modelo até o contrato do
+                         ticket 06, mas não é mais exibido. -->
+                    <div class="o_acessos_matriz_wrap">
+                        <field name="matriz" widget="acessos_matriz"
+                               readonly="1" nolabel="1"/>
+                    </div>
                 </sheet>
                 <footer>
                     <button string="Fechar" special="cancel" class="btn-secondary"/>
@@ -39,5 +44,6 @@
         <field name="res_model">acessos.consulta.pessoa</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
+        <field name="context">{'dialog_size': 'extra-large'}</field>
     </record>
 </odoo>
