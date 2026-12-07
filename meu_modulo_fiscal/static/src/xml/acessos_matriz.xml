@@ -50,7 +50,7 @@
                                               t-esc="linha.modelo"/>
                                     </div>
                                     <div class="o_acessos_escopos"
-                                         t-if="linha.escopos && linha.escopos.length">
+                                         t-if="linha.escopos &amp;&amp; linha.escopos.length">
                                         <span t-foreach="linha.escopos"
                                               t-as="escopo"
                                               t-key="escopo.classe + '|' + escopo.rotulo"
@@ -81,7 +81,7 @@
                                         <i t-att-class="iconeOrigem(origem.tipo)"
                                            aria-hidden="true"/>
                                         <span t-esc="rotuloOrigem(origem)"/>
-                                        <span t-if="origem.via && origem.via.length"
+                                        <span t-if="origem.via &amp;&amp; origem.via.length"
                                               class="o_acessos_origem_via"
                                               t-esc="' (herdado de ' + origem.via.join(', ') + ')'"/>
                                     </span>

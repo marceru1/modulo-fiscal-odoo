@@ -49,6 +49,26 @@ function assertBalancedTags(source) {
     assert.deepStrictEqual(stack, [], `tags não fechadas: ${stack.join(", ")}`);
 }
 
+/**
+ * Ampersand só pode existir como ENTIDADE XML. O template Owl é servido
+ * dentro do bundle e o parser do navegador rejeita `&` cru — foi o erro real
+ * de "xmlParseEntityRef: no name" em `t-if="a && b"`. `&&` se escreve
+ * `&amp;&amp;` (mesma prática dos templates do core).
+ */
+function assertEntidadesValidas(source, arquivo) {
+    const semComentarios = source.replace(/<!--[\s\S]*?-->/g, "");
+    const semEntidades = semComentarios.replace(
+        /&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g, ""
+    );
+    const indice = semEntidades.indexOf("&");
+    assert.strictEqual(
+        indice,
+        -1,
+        `${arquivo}: "&" cru fora de entidade XML — perto de ` +
+            `"...${semEntidades.slice(Math.max(0, indice - 40), indice + 10)}..."`
+    );
+}
+
 /** Extrai o corpo de uma função/método do fonte (definição, não chamada). */
 function extractBody(src, signature) {
     const escaped = signature.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -70,6 +90,8 @@ function extractBody(src, signature) {
 }
 
 // ── 1: template bem-formado, escapado e somente leitura ───────────────────
+assertEntidadesValidas(xml, "acessos_matriz.xml");
+assertEntidadesValidas(viewsPessoa, "acessos_consulta_pessoa_views.xml");
 assertBalancedTags(xml);
 assert(xml.includes('<t t-name="meu_modulo_fiscal.AcessosMatrizField">'),
     "template do widget nomeado com o módulo");
