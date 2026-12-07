@@ -70,6 +70,37 @@
         color: #9aa0a6;
     }
 
+    // ── Escopo do registro (DEC-005/DEC-015) ──────────────────────────────
+    .o_acessos_escopos {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+        margin-top: 0.2rem;
+    }
+
+    .o_acessos_escopo {
+        background: #f4f6f8;
+        border: 1px solid #d5dbe1;
+        border-radius: 0.3rem;
+        color: #495057;
+        font-size: 0.75rem;
+        padding: 0.05rem 0.35rem;
+    }
+
+    // Domínio não reconhecido: destaque âmbar — o detalhe técnico prova.
+    .o_acessos_escopo_especifico {
+        background: #fff8e6;
+        border-color: #e6cf8f;
+        color: #7a5b09;
+    }
+
+    .o_acessos_caveat {
+        color: #8a8f94;
+        font-size: 0.7rem;
+        font-style: italic;
+        width: 100%;
+    }
+
     // ── Chips de origem (DEC-014) ────────────────────────────────────────
     // Sempre com ícone + texto: a cor é reforço, não a única informação.
     .o_acessos_origens {

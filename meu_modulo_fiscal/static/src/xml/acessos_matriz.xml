@@ -44,9 +44,23 @@
                             <tr t-foreach="app.linhas" t-as="linha"
                                 t-key="linha.modelo">
                                 <th scope="row" class="o_acessos_modelo">
-                                    <span t-esc="linha.descricao"/>
-                                    <code class="text-muted ms-1"
-                                          t-esc="linha.modelo"/>
+                                    <div>
+                                        <span t-esc="linha.descricao"/>
+                                        <code class="text-muted ms-1"
+                                              t-esc="linha.modelo"/>
+                                    </div>
+                                    <div class="o_acessos_escopos"
+                                         t-if="linha.escopos && linha.escopos.length">
+                                        <span t-foreach="linha.escopos"
+                                              t-as="escopo"
+                                              t-key="escopo.classe + '|' + escopo.rotulo"
+                                              t-attf-class="o_acessos_escopo {{ classeEscopo(escopo.classe) }}"
+                                              t-att-title="tituloEscopo(escopo, caveat)">
+                                            <span t-esc="textoOperacoes(escopo.operacoes) + ': ' + escopo.rotulo"/>
+                                        </span>
+                                        <span class="o_acessos_caveat"
+                                              t-esc="caveat"/>
+                                    </div>
                                 </th>
                                 <td t-foreach="operacoes" t-as="op"
                                     t-key="op.chave"

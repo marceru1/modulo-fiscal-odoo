@@ -218,4 +218,37 @@ for (const classe of [
 }
 console.log("✓ 7: chips de origem (perfil, grupo, ACL sem grupo) com texto e ícone");
 
+// ── 8: escopo do registro (ticket 03) — caveat em toda linha ──────────────
+assert(xml.includes("linha.escopos"), "template renderiza os escopos");
+assert(xml.includes("tituloEscopo(escopo, caveat)"), "escopo tem tooltip com caveat");
+assert(xml.includes("o_acessos_caveat"), "caveat visível na linha");
+assert(xml.includes("t-esc=\"caveat\""), "caveat renderizado como texto escapado");
+
+const classeEscopo = new Function("classe", extractBody(js, "classeEscopo(classe)"));
+assert.strictEqual(classeEscopo("especifico"), "o_acessos_escopo_especifico");
+assert.strictEqual(classeEscopo("todos"), "");
+assert.strictEqual(classeEscopo("empresa"), "");
+
+const tituloEscopo = new Function(
+    "escopo", "caveat", extractBody(js, "tituloEscopo(escopo, caveat)")
+);
+const CAVEAT = "Outros filtros nativos podem se aplicar.";
+assert(tituloEscopo({ rotulo: "Só os próprios" }, CAVEAT).includes(CAVEAT),
+    "todo escopo acompanha o caveat de DEC-005");
+assert.strictEqual(
+    tituloEscopo({ rotulo: "Todos os registros" }, ""), "Todos os registros"
+);
+
+// O classificador vive no servidor e não executa domínio algum.
+const servico = read(path.join(MODULE_ROOT, "models", "acessos_servico.py"));
+assert(servico.includes("import ast"), "classificador usa o módulo ast");
+assert(/def _classe_dominio/.test(servico), "classe do domínio no serviço");
+assert(!/safe_eval|literal_eval/.test(servico), "nada de safe_eval/literal_eval");
+assert(!/(^|[^a-zA-Z_])eval\s*\(/m.test(servico), "nada de eval no classificador");
+
+for (const classe of ["o_acessos_escopo", "o_acessos_escopo_especifico", "o_acessos_caveat"]) {
+    assert(scss.includes(`.${classe}`), `estilo de escopo ${classe} definido`);
+}
+console.log("✓ 8: escopo com rótulo claro, caveat e classificador sem eval");
+
 console.log("\nTodos os contratos da matriz de acessos passaram.");

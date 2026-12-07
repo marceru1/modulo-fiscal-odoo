@@ -99,6 +99,19 @@ export function textoOperacoes(operacoes) {
         .join(", ");
 }
 
+/**
+ * Classe do chip de escopo. Só "Filtro específico" recebe destaque: é o
+ * domínio que não foi traduzido e precisa ser conferido no detalhe.
+ */
+export function classeEscopo(classe) {
+    return classe === "especifico" ? "o_acessos_escopo_especifico" : "";
+}
+
+/** Tooltip do escopo: o rótulo sempre vem acompanhado do caveat (DEC-005). */
+export function tituloEscopo(escopo, caveat) {
+    return caveat ? `${escopo.rotulo} · ${caveat}` : escopo.rotulo;
+}
+
 /** Tooltip do chip de origem: herança, operações e o limite da ACL sem grupo. */
 export function tituloOrigem(origem) {
     const partes = [];

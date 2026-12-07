@@ -7,6 +7,7 @@ Reutiliza as estruturas nativas do Odoo (``res.users``, ``res.groups``,
 próprio: os perfis apenas agrupam grupos nativos.
 """
 
+import ast
 import hashlib
 
 from odoo import Command, _, api, models
@@ -217,6 +218,12 @@ class AcessosServico(models.AbstractModel):
                     grupo.full_name or grupo.name for grupo in regra.groups
                 ],
             }
+            # Chaves cruas das operações (o rótulo é para leitura humana;
+            # o classificador de escopo precisa da chave).
+            dados['permissoes'] = [
+                campo for campo, _rotulo in rotulos_perm
+                if getattr(regra, f'perm_{campo}')
+            ]
             # 'global' é palavra reservada do Python: lida via item/getattr.
             chave = 'globais' if regra['global'] else 'de_grupo'
             resultado[chave].append(dados)
@@ -492,6 +499,240 @@ class AcessosServico(models.AbstractModel):
             'unlink': bool(operacoes['unlink']),
         }
 
+    # ── Escopo do registro por classe (DEC-015) ─────────────────────────────
+    # Classificador CONSERVADOR por AST: nada é executado (`ast` só lê a
+    # estrutura). Domínio fora dos padrões fechados vira `especifico` e o
+    # domínio bruto continua no detalhe técnico (DEC-005).
+    ORDEM_CRUD = ('read', 'create', 'write', 'unlink')
+
+    @api.model
+    def _no_dominio(self, no):
+        """Converte a AST de um domínio em estrutura de dados, sem executar."""
+        if isinstance(no, ast.Expression):
+            return self._no_dominio(no.body)
+        if isinstance(no, ast.Constant):
+            return no.value
+        if isinstance(no, ast.Name):
+            return ('nome', no.id)
+        if isinstance(no, ast.Attribute):
+            return ('atributo', self._no_dominio(no.value), no.attr)
+        if isinstance(no, ast.List):
+            return ('lista', [self._no_dominio(item) for item in no.elts])
+        if isinstance(no, ast.Tuple):
+            return ('tupla', [self._no_dominio(item) for item in no.elts])
+        if isinstance(no, ast.BinOp) and isinstance(no.op, ast.Add):
+            # Variação real das regras de empresa: ``company_ids + [False]``.
+            return ('soma', self._no_dominio(no.left), self._no_dominio(no.right))
+        if (
+            isinstance(no, ast.UnaryOp)
+            and isinstance(no.op, ast.USub)
+            and isinstance(no.operand, ast.Constant)
+            and isinstance(no.operand.value, (int, float))
+        ):
+            return -no.operand.value
+        return ('desconhecido',)
+
+    @api.model
+    def _eh_user_id(self, valor):
+        """``user.id`` — a única prova aceita de "registros próprios"."""
+        return valor == ('atributo', ('nome', 'user'), 'id')
+
+    @api.model
+    def _eh_company_ids(self, valor):
+        """``company_ids``, ``company_id`` (sessão) ou ``company_ids + [False]``."""
+        if valor in (('nome', 'company_ids'), ('nome', 'company_id')):
+            return True
+        if valor and valor[0] == 'soma':
+            return (
+                self._eh_company_ids(valor[1])
+                and valor[2] == ('lista', [False])
+            )
+        return False
+
+    @api.model
+    def _classe_folha(self, item):
+        """Classe de UMA folha do domínio (classe interna; ``sem_dono`` só
+        existe para combinar o padrão "próprios ou sem responsável")."""
+        if not (isinstance(item, tuple) and item and item[0] == 'tupla'):
+            return 'especifico'
+        valores = item[1]
+        if len(valores) != 3:
+            return 'especifico'
+        campo, operador, valor = valores
+        # [(1, '=', 1)] — domínio sem restrição (padrão do core).
+        if campo == 1 and operador == '=' and valor == 1:
+            return 'todos'
+        if not isinstance(campo, str):
+            return 'especifico'
+        if operador == '=' and self._eh_user_id(valor):
+            if campo in ('user_id', 'create_uid'):
+                return 'proprios'
+            return 'especifico'
+        caminho_empresa = (
+            campo == 'company_id' or campo.endswith('.company_id')
+        )
+        if caminho_empresa and operador in ('in', '=', 'child_of', 'parent_of'):
+            if valor is False:
+                return 'sem_dono'
+            if self._eh_company_ids(valor):
+                return 'empresa'
+        if (
+            operador == '='
+            and valor is False
+            and campo in ('user_id', 'create_uid')
+        ):
+            # "(responsável, '=', False)" só tem sentido combinado com
+            # "próprios". Qualquer outro campo vazio é fora da tabela.
+            return 'sem_dono'
+        return 'especifico'
+
+    @api.model
+    def _combinar_ou(self, esquerda, direita):
+        """OR de regras de grupo (semântica de ``ir.rule``)."""
+        if esquerda == 'todos' or direita == 'todos':
+            return 'todos'
+        if esquerda == direita:
+            return esquerda
+        par = {esquerda, direita}
+        if par == {'proprios', 'sem_dono'}:
+            return 'proprios_ou_sem_dono'
+        if par == {'empresa', 'sem_dono'}:
+            return 'empresa'
+        return 'especifico'
+
+    @api.model
+    def _combinar_e(self, esquerda, direita):
+        """AND entre restrições (regras globais e termos implícitos)."""
+        if esquerda == 'todos':
+            return direita
+        if direita == 'todos':
+            return esquerda
+        if esquerda == direita:
+            return esquerda
+        par = {esquerda, direita}
+        if par == {'proprios', 'proprios_ou_sem_dono'}:
+            return 'proprios'
+        return 'especifico'
+
+    @api.model
+    def _avaliar_item(self, itens, indice):
+        """Avalia um termo do domínio prefixo e devolve (classe, próximo)."""
+        item = itens[indice]
+        if isinstance(item, str) and item in ('&', '|'):
+            esquerda, proximo = self._avaliar_item(itens, indice + 1)
+            direita, depois = self._avaliar_item(itens, proximo)
+            if item == '&':
+                return self._combinar_e(esquerda, direita), depois
+            return self._combinar_ou(esquerda, direita), depois
+        if isinstance(item, str):
+            # '!' (negação) e qualquer operador desconhecido: conservador.
+            _classe, proximo = self._avaliar_item(itens, indice + 1)
+            return 'especifico', proximo
+        return self._classe_folha(item), indice + 1
+
+    @api.model
+    def _avaliar_dominio(self, itens):
+        """Domínio prefixo (operadores AND implícitos entre os termos)."""
+        if not itens:
+            return 'todos'
+        classe, indice = self._avaliar_item(itens, 0)
+        while indice < len(itens):
+            outra, indice = self._avaliar_item(itens, indice)
+            classe = self._combinar_e(classe, outra)
+        return classe
+
+    @api.model
+    def _classe_dominio(self, dominio):
+        """Classe do ``domain_force`` bruto — somente os padrões da spec."""
+        texto = (dominio or '').strip()
+        if not texto:
+            return 'todos'
+        try:
+            arvore = ast.parse(texto, mode='eval')
+        except (SyntaxError, ValueError):
+            return 'especifico'
+        try:
+            expressao = self._no_dominio(arvore)
+            if not (isinstance(expressao, tuple) and expressao[0] == 'lista'):
+                return 'especifico'
+            classe = self._avaliar_dominio(expressao[1])
+        except (IndexError, TypeError, AttributeError):
+            return 'especifico'
+        if classe == 'sem_dono':
+            # "Sem responsável" sozinho não é um escopo nomeado.
+            return 'especifico'
+        return classe
+
+    @api.model
+    def _rotulo_escopo(self, classe, empresas, modo='pessoa'):
+        """Rótulo em linguagem clara; nunca traduz um domínio não reconhecido."""
+        if classe == 'todos':
+            return _('Todos os registros')
+        if classe == 'proprios':
+            return _('Só os próprios')
+        if classe == 'proprios_ou_sem_dono':
+            return _('Os próprios e os sem responsável')
+        if classe == 'empresa':
+            if modo == 'modelo' or not empresas:
+                return _('Das empresas permitidas de cada pessoa')
+            if len(empresas) == 1:
+                return _('Só da empresa %s', empresas[0])
+            return _('Só das empresas %s', ', '.join(empresas))
+        return _('Filtro específico — ver detalhe')
+
+    @api.model
+    def _classe_operacao(self, operacao, regras_globais, regras_grupo):
+        """Classe final da operação: grupo OR entre si, globais em AND."""
+        classes_grupo = [
+            self._classe_dominio(regra['domain_force'])
+            for regra in regras_grupo
+            if regra['ativo'] and operacao in regra.get('permissoes', [])
+        ]
+        # Sem regra de grupo aplicável, só as globais limitam.
+        classe = None
+        for outra in classes_grupo:
+            classe = outra if classe is None else self._combinar_ou(classe, outra)
+        if classe is None:
+            classe = 'todos'
+
+        classes_globais = [
+            self._classe_dominio(regra['domain_force'])
+            for regra in regras_globais
+            if regra['ativo'] and operacao in regra.get('permissoes', [])
+        ]
+        # Regra global por empresa não troca a classe do grupo: ela ACRESCENTA
+        # o quadro "só da empresa X" quando nada mais restringe. Qualquer
+        # outra global não reconhecida força "Filtro específico" (DEC-005).
+        if any(item not in ('todos', 'empresa') for item in classes_globais):
+            return 'especifico'
+        if classe == 'todos' and 'empresa' in classes_globais:
+            return 'empresa'
+        return classe
+
+    @api.model
+    def _escopos_da_linha(self, direitos, regras_globais, regras_grupo,
+                          empresas, modo='pessoa'):
+        """Escopo por operação concedida, agrupado por escopo idêntico."""
+        escopos = []
+        for operacao in self.ORDEM_CRUD:
+            if not direitos.get(operacao):
+                continue
+            classe = self._classe_operacao(
+                operacao, regras_globais, regras_grupo,
+            )
+            rotulo = self._rotulo_escopo(classe, empresas, modo)
+            for item in escopos:
+                if item['classe'] == classe and item['rotulo'] == rotulo:
+                    item['operacoes'].append(operacao)
+                    break
+            else:
+                escopos.append({
+                    'operacoes': [operacao],
+                    'classe': classe,
+                    'rotulo': rotulo,
+                })
+        return escopos
+
     @api.model
     def _perfis_por_grupo(self, grupos):
         """Grupo efetivo → {perfil_id: nome} a partir da consulta da pessoa."""
@@ -577,6 +818,9 @@ class AcessosServico(models.AbstractModel):
         self._exigir_administracao_acessos()
         dados = self.consulta_usuario(usuario_id)
         perfis_por_grupo = self._perfis_por_grupo(dados['grupos'])
+        empresas = [
+            empresa['name'] for empresa in dados['usuario']['empresas']
+        ]
 
         linhas_por_area = {}
         for modelo in dados['modelos']:
@@ -589,6 +833,10 @@ class AcessosServico(models.AbstractModel):
                 'modelo': modelo['name'],
                 'descricao': modelo['descricao'] or '',
                 'direitos': direitos,
+                'escopos': self._escopos_da_linha(
+                    direitos, modelo['regras_globais'], modelo['regras_grupo'],
+                    empresas,
+                ),
                 'origens': self._origens_da_linha(
                     modelo['operacoes'], perfis_por_grupo,
                 ),
