@@ -17,13 +17,19 @@ import { ask } from "@point_of_sale/app/store/make_awaitable_dialog";
  *   não consome o limite do contato
  * @param {object} limiteData - retorno de prazo_limite_credito → { credit, credit_limit }
  * @returns {{ok: boolean, msg?: string, tipo?: string}}
- *   - { ok: true } quando credit + valorAPrazo <= limite
+ *   - { ok: true } quando credit + valorAPrazo <= limite (comparação em
+ *     centavos — poeira de float na fronteira exata não bloqueia)
  *   - { ok: false, tipo: 'excedido', msg } quando limite excedido
  *   - { ok: false, tipo: 'sem_limite', msg } quando limite === 0 ou null/undefined (DEC-C: hard block)
  */
 export function _checkLimitePrazo(partner, valorAPrazo, limiteData) {
+    // Poeira de float em BRL (2 casas): o saldo vem de somas de faturas
+    // anteriores e carrega restos binários (ex. 48.3500000004) que a ficha do
+    // contato exibe arredondado (48.35). Sem arredondar os DOIS lados, "usar
+    // exatamente os últimos 10 reais" avalia como excedido. É o mesmo corte
+    // que float_compare(x, y, precision_digits=2) faz no Python.
     const credit = (limiteData && limiteData.credit) || 0;
-    const limite = (limiteData && limiteData.credit_limit) || 0;
+    const limite = Math.round(((limiteData && limiteData.credit_limit) || 0) * 100) / 100;
 
     if (limite <= 0) {
         return {
@@ -36,13 +42,17 @@ export function _checkLimitePrazo(partner, valorAPrazo, limiteData) {
         };
     }
 
-    if (credit + valorAPrazo > limite) {
+    // Mesmo corte da fronteira: a soma também carrega poeira (credit é
+    // acumulado de vendas; o valor a prazo vem de subtrações). Compara a
+    // soma arredondada em centavos: poeira não bloqueia, 1 centavo real sim.
+    const soma = Math.round((credit + valorAPrazo) * 100) / 100;
+    if (soma > limite) {
         return {
             ok: false,
             tipo: "excedido",
             msg:
                 `⚠️ Saldo a prazo (${credit.toFixed(2)}) + esta compra a prazo (${valorAPrazo.toFixed(2)}) = ` +
-                `${(credit + valorAPrazo).toFixed(2)} excede o limite de ${limite.toFixed(2)} para ${partner.name}.`,
+                `${soma.toFixed(2)} excede o limite de ${limite.toFixed(2)} para ${partner.name}.`,
         };
     }
 
