@@ -316,6 +316,9 @@ export class AcessosQuadro extends Component {
             arrastandoId: null,
             alvoId: null,
             abaAtiva: "pessoa",
+            editando: false,
+            adicionar: [],
+            remover: [],
         });
         onWillStart(() => this.recarregar());
     }
@@ -389,6 +392,7 @@ export class AcessosQuadro extends Component {
     }
 
     async selecionarPessoa(pessoa) {
+        this.cancelarEdicao();
         this.state.selecionadaId = pessoa.id;
         await this.carregarMatriz(pessoa.id);
     }
@@ -410,12 +414,6 @@ export class AcessosQuadro extends Component {
 
     alternarAba(aba) {
         this.state.abaAtiva = aba;
-    }
-
-    async alterarPerfis(pessoa) {
-        // Ação principal do centro: abre o wizard de prévia existente sem
-        // pré-selecionar atribuição/retirada (DEC-034).
-        await this.abrirPrevia(pessoa.id, [], []);
     }
 
     pessoaPorId(usuarioId) {
@@ -465,6 +463,86 @@ export class AcessosQuadro extends Component {
 
     get rotuloSemPerfil() {
         return `${this.resumo.sem_perfil} sem perfil aplicado`;
+    }
+
+    // ── Edição inline de perfis (DEC-035) ────────────────────────────────────
+    get perfisAplicadosVisiveis() {
+        const pessoa = this.selecionada;
+        if (!pessoa) {
+            return [];
+        }
+        const perfis = pessoa.perfis || [];
+        const removendo = new Set(this.state.remover);
+        return perfis.filter(
+            (perfil) => !removendo.has(perfil.perfil_id)
+        );
+    }
+
+    get perfisDisponiveis() {
+        const pessoa = this.selecionada;
+        if (!pessoa) {
+            return [];
+        }
+        const aplicados = new Set(
+            (pessoa.perfis || []).map((perfil) => perfil.perfil_id)
+        );
+        const adicionando = new Set(this.state.adicionar);
+        return (this.state.dados.perfis || []).filter(
+            (perfil) =>
+                perfil.ativo
+                && !aplicados.has(perfil.id)
+                && !adicionando.has(perfil.id)
+        );
+    }
+
+    iniciarEdicao() {
+        this.state.editando = true;
+        this.state.adicionar = [];
+        this.state.remover = [];
+    }
+
+    cancelarEdicao() {
+        this.state.editando = false;
+        this.state.adicionar = [];
+        this.state.remover = [];
+    }
+
+    async salvarEdicao() {
+        const pessoa = this.selecionada;
+        if (!pessoa) {
+            return;
+        }
+        this.state.editando = false;
+        const adicionar = [...this.state.adicionar];
+        const remover = [...this.state.remover];
+        this.state.adicionar = [];
+        this.state.remover = [];
+        if (adicionar.length || remover.length) {
+            await this.abrirPrevia(pessoa.id, adicionar, remover);
+        }
+    }
+
+    adicionarPerfil(ev) {
+        const perfilId = parseInt(ev.target.value, 10);
+        if (!perfilId) {
+            return;
+        }
+        if (!this.state.adicionar.includes(perfilId)) {
+            this.state.adicionar.push(perfilId);
+        }
+        ev.target.value = "";
+    }
+
+    removerPerfil(perfilPessoa) {
+        const id = perfilPessoa.perfil_id;
+        const idxAdicionar = this.state.adicionar.indexOf(id);
+        if (idxAdicionar >= 0) {
+            this.state.adicionar.splice(idxAdicionar, 1);
+            return;
+        }
+        if (!this.state.remover.includes(id)) {
+            this.state.remover.push(id);
+        }
     }
 
     // ── Filtros ──────────────────────────────────────────────────────────────

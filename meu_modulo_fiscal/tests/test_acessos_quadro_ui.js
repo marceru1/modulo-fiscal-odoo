@@ -111,8 +111,13 @@ assert(xml.includes("t-esc="), "texto do payload sai por t-esc");
 const xmlSemComentarios = xml.replace(/<!--[\s\S]*?-->/g, "");
 assert(!xmlSemComentarios.includes("t-raw"),
     "t-raw é proibido (XSS por dado de segurança)");
-assert(!xmlSemComentarios.includes("t-on-change"),
-    "o quadro não edita registros: filtros são só tela");
+// O select de adicionar perfil usa t-on-change (edição inline, DEC-035);
+// filtros continuam sem t-on-change.
+const changes = [...xmlSemComentarios.matchAll(/t-on-change="[^"]*"/g)];
+assert(
+    changes.length === 1 && xmlSemComentarios.includes("adicionarPerfil(ev)"),
+    "o único t-on-change é do select de adicionar perfil"
+);
 console.log("✓ 1: template bem-formado, escapado e sem t-raw");
 
 // ── 2: client action registrada + view + menu ─────────────────────────────
@@ -409,14 +414,55 @@ assert(js.includes('setData("text/plain"'),
     "Firefox precisa de algum dado para iniciar o arrasto");
 console.log("✓ 12: drag nativo com desligamento em ponteiro grosso");
 
-// ── 12b: ação principal e abas (DEC-034) ───────────────────────────────────
-assert(xml.includes("Alterar perfis"),
-    "ação principal do centro abre o wizard de prévia");
+// ── 12b: ação principal e abas (DEC-034/035) ───────────────────────────────
+assert(xml.includes("Editar perfis"),
+    "ação principal do centro entra no modo de edição inline");
+assert(xml.includes("Salvar"), "modo edição tem botão Salvar");
+assert(xml.includes("Cancelar"), "modo edição tem botão Cancelar");
+assert(xml.includes("Adicionar perfil"), "select para adicionar perfil");
 assert(xml.includes("Acessos da pessoa"), "aba de acessos da pessoa");
 assert(xml.includes("Perfis"), "aba de perfis/cartões");
 assert(xml.includes("alternarAba('pessoa')"), "navegação entre abas");
 assert(xml.includes("alternarAba('perfis')"), "navegação entre abas");
-console.log("✓ 12b: ação principal 'Alterar perfis' e abas presentes");
+console.log("✓ 12b: ação principal 'Editar perfis' e controles de edição presentes");
+
+// ── 12c: edição inline de perfis (DEC-035) ─────────────────────────────────
+const setupBody = extractBody(js, "setup()");
+assert(setupBody.includes("editando: false"), "estado de edição começa desligado");
+assert(setupBody.includes("adicionar: []"), "estado de adicionar começa vazio");
+assert(setupBody.includes("remover: []"), "estado de remover começa vazio");
+assert(
+    new RegExp(`\\n    (?:async )?iniciarEdicao\\(`).test(js),
+    "método iniciarEdicao existe"
+);
+assert(
+    new RegExp(`\\n    (?:async )?cancelarEdicao\\(`).test(js),
+    "método cancelarEdicao existe"
+);
+assert(
+    new RegExp(`\\n    (?:async )?salvarEdicao\\(`).test(js),
+    "método salvarEdicao existe"
+);
+assert(
+    new RegExp(`\\n    adicionarPerfil\\(`).test(js),
+    "método adicionarPerfil existe"
+);
+assert(
+    new RegExp(`\\n    removerPerfil\\(`).test(js),
+    "método removerPerfil existe"
+);
+assert(
+    new RegExp(`\\n    get perfisAplicadosVisiveis\\(`).test(js),
+    "getter perfisAplicadosVisiveis existe"
+);
+assert(
+    new RegExp(`\\n    get perfisDisponiveis\\(`).test(js),
+    "getter perfisDisponiveis existe"
+);
+assert(scss.includes(".o_acessos_chip_perfil_removivel"), "estilo de chip removível");
+assert(scss.includes(".o_acessos_chip_remover"), "estilo do botão ×");
+assert(scss.includes(".o_acessos_adicionar_perfil"), "estilo do select de adicionar");
+console.log("✓ 12c: edição inline de perfis com estado, métodos e estilos");
 
 // ── 13: todo helper chamado no template existe na INSTÂNCIA ──────────────
 const chamadasDiretas = [

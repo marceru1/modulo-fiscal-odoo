@@ -156,31 +156,74 @@
                                     <div class="o_acessos_painel_pessoa_login"
                                          t-esc="selecionada.login"/>
                                 </div>
-                                <button type="button"
+                                <button t-if="!state.editando"
+                                        type="button"
                                         class="btn btn-primary"
-                                        t-on-click="() => this.alterarPerfis(selecionada)">
+                                        t-on-click="() => this.iniciarEdicao()">
                                     <i class="fa fa-pencil-square-o me-1"
-                                       aria-hidden="true"/>Alterar perfis
+                                       aria-hidden="true"/>Editar perfis
                                 </button>
+                                <div t-else="" class="o_acessos_painel_acoes_ediciao">
+                                    <button type="button"
+                                            class="btn btn-primary"
+                                            t-att-disabled="!state.adicionar.length &amp;&amp; !state.remover.length"
+                                            t-on-click="() => this.salvarEdicao()">
+                                        <i class="fa fa-check me-1"
+                                           aria-hidden="true"/>Salvar
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-secondary"
+                                            t-on-click="() => this.cancelarEdicao()">
+                                        Cancelar
+                                    </button>
+                                </div>
                             </header>
 
                             <div class="o_acessos_painel_pessoa_perfis">
                                 <h2 class="o_acessos_secao_titulo">Perfis aplicados</h2>
                                 <div class="o_acessos_painel_perfis">
-                                    <span t-foreach="selecionada.perfis || []"
+                                    <span t-foreach="perfisAplicadosVisiveis"
                                           t-as="perfilPessoa"
                                           t-key="perfilPessoa.vinculo_id"
-                                          t-attf-class="o_acessos_chip_perfil {{ perfilPessoa.desatualizado ? 'o_acessos_chip_perfil_desatualizado' : '' }}"
+                                          t-attf-class="o_acessos_chip_perfil {{ perfilPessoa.desatualizado ? 'o_acessos_chip_perfil_desatualizado' : '' }} {{ state.editando ? 'o_acessos_chip_perfil_removivel' : '' }}"
                                           t-att-title="perfilPessoa.desatualizado ? 'Vínculo desatualizado: reaplique para atualizar o retrato.' : 'Perfil aplicado pela ferramenta.'">
                                         <i class="fa fa-user-circle" aria-hidden="true"/>
                                         <span t-esc="perfilPessoa.nome"/>
                                         <i t-if="perfilPessoa.desatualizado"
                                            class="fa fa-exclamation-triangle"
                                            aria-hidden="true"/>
+                                        <button t-if="state.editando"
+                                                type="button"
+                                                class="o_acessos_chip_remover"
+                                                t-att-title="'Remover o perfil ' + perfilPessoa.nome"
+                                                t-att-aria-label="'Remover perfil ' + perfilPessoa.nome"
+                                                t-on-click="() => this.removerPerfil(perfilPessoa)">
+                                            <i class="fa fa-times" aria-hidden="true"/>
+                                        </button>
                                     </span>
-                                    <span t-if="!selecionada.perfis.length"
+                                    <span t-if="!perfisAplicadosVisiveis.length"
                                           class="text-muted small">
                                         Nenhum perfil aplicado pela ferramenta.
+                                    </span>
+                                </div>
+
+                                <!-- Modo edição: adicionar perfil -->
+                                <div t-if="state.editando" class="o_acessos_adicionar_perfil">
+                                    <select class="form-select form-select-sm"
+                                            t-att-disabled="!perfisDisponiveis.length"
+                                            t-on-change="(ev) => this.adicionarPerfil(ev)">
+                                        <option value="" selected="1" disabled="1">
+                                            Adicionar perfil…
+                                        </option>
+                                        <option t-foreach="perfisDisponiveis"
+                                                t-as="perfilDisponivel"
+                                                t-key="perfilDisponivel.id"
+                                                t-att-value="perfilDisponivel.id"
+                                                t-esc="perfilDisponivel.name"/>
+                                    </select>
+                                    <span t-if="!perfisDisponiveis.length"
+                                          class="text-muted small">
+                                        Nenhum perfil disponível para adicionar.
                                     </span>
                                 </div>
                             </div>

@@ -651,6 +651,11 @@ button.o_acessos_resumo_chip:hover {
     margin-left: auto;
 }
 
+.o_acessos_painel_acoes_ediciao {
+    display: flex;
+    gap: 0.4rem;
+}
+
 .o_acessos_painel_perfis {
     display: flex;
     flex-wrap: wrap;
@@ -673,6 +678,41 @@ button.o_acessos_resumo_chip:hover {
     background: var(--o_acessos_ambar_bg);
     border-color: var(--o_acessos_ambar_borda);
     color: var(--o_acessos_ambar);
+}
+
+.o_acessos_chip_perfil_removivel {
+    padding-right: 0.2rem;
+}
+
+.o_acessos_chip_remover {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 50%;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 0.65rem;
+    height: 1rem;
+    justify-content: center;
+    margin-left: 0.15rem;
+    opacity: 0.7;
+    padding: 0;
+    width: 1rem;
+
+    &:hover {
+        background: rgba(0, 0, 0, 0.1);
+        opacity: 1;
+    }
+}
+
+.o_acessos_adicionar_perfil {
+    align-items: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-top: 0.5rem;
+    max-width: 24rem;
 }
 
 .o_acessos_painel_carregando {

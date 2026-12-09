@@ -51,7 +51,7 @@
                                     </div>
                                     <div class="o_acessos_escopos"
                                          t-if="linha.escopos &amp;&amp; linha.escopos.length">
-                                        <span t-foreach="linha.escopos"
+                                        <span t-foreach="linha.escopos || []"
                                               t-as="escopo"
                                               t-key="escopo.classe + '|' + escopo.rotulo"
                                               t-attf-class="o_acessos_escopo {{ classeEscopo(escopo.classe) }}"

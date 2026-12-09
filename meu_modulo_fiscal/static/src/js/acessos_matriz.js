@@ -44,7 +44,8 @@ export function tituloChip(operacao, concedido) {
 
 /** Resumo textual da área ("3 modelos"), exibido recolhida ou não. */
 export function resumoArea(quantidade) {
-    return quantidade === 1 ? "1 modelo" : `${quantidade} modelos`;
+    const q = quantidade || 0;
+    return q === 1 ? "1 modelo" : `${q} modelos`;
 }
 
 /**
@@ -96,7 +97,7 @@ export function textoOperacoes(operacoes) {
     const conjunto = new Set(operacoes || []);
     return OPERACOES_CRUD.filter((op) => conjunto.has(op.chave))
         .map((op) => op.rotulo)
-        .join(", ");
+        .join(", ") || "";
 }
 
 /**
@@ -170,7 +171,7 @@ export class AcessosMatrizField extends Component {
     }
 
     resumo(app) {
-        return resumoArea(app.linhas.length);
+        return resumoArea((app.linhas || []).length);
     }
 
     // ── Ponte para o template ────────────────────────────────────────────────
