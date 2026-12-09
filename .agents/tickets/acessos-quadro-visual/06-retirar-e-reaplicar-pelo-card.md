@@ -1,7 +1,7 @@
 ---
 id: 06
 title: Retirar e reaplicar perfil pelo card do integrante
-status: ready-for-agent
+status: review
 blocked_by: [03, 04]
 spec: .agents/specs/acessos-quadro-visual.md
 size: S
@@ -13,7 +13,7 @@ size: S
 
 **Blocked by:** 03 — Grid de cards de perfis · 04 — Atribuir perfil pelo quadro via wizard de prévia
 
-**Status:** ready-for-agent
+**Status:** review
 
 **Notas de implementação / reuso**
 - Reuso total de `abrir_para_quadro` (ticket 04) e do executor do front: `atribuir_ids=[]`, `retirar_ids=[perfil_id]` para retirar; `atribuir_ids=retirar_ids=[perfil_id]` para reaplicar (mesmo contrato de `acessos.vinculo.action_reaplicar`). Não criar RPC novo.

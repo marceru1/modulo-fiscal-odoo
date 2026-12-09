@@ -1,0 +1,334 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <!-- Quadro visual de acessos (acessos-quadro-visual).
+         Asset de cliente do backend: raiz <templates>, nome do template com o
+         módulo Python. Todo texto vindo do payload (nome/login de pessoa,
+         nome/descrição de perfil) sai por t-esc — nunca t-raw. -->
+    <t t-name="meu_modulo_fiscal.AcessosQuadro">
+        <div class="o_acessos_quadro">
+
+            <header class="o_acessos_quadro_cabecalho">
+                <h1 class="o_acessos_quadro_titulo">Quadro de acessos</h1>
+                <div class="o_acessos_resumo">
+                    <button type="button"
+                            class="o_acessos_resumo_chip o_acessos_resumo_sem_perfil"
+                            t-att-class="{ 'o_acessos_resumo_ativo': state.apenasSemPerfil }"
+                            t-att-aria-pressed="state.apenasSemPerfil"
+                            t-att-title="'Filtra as pessoas que não receberam perfil pela ferramenta. Não significa sem acesso: elas podem ter grupos nativos.'"
+                            t-on-click="() => this.alternarSemPerfil()">
+                        <i class="fa fa-exclamation" aria-hidden="true"/>
+                        <span t-esc="rotuloSemPerfil"/>
+                    </button>
+                    <span t-if="resumo.desatualizados"
+                          class="o_acessos_resumo_chip o_acessos_resumo_alerta"
+                          title="Vínculos cuja definição do perfil mudou ou cujos grupos a pessoa não possui mais. Nada muda sozinho.">
+                        <i class="fa fa-exclamation-triangle" aria-hidden="true"/>
+                        <span t-esc="rotuloDesatualizados(resumo.desatualizados)"/>
+                    </span>
+                </div>
+                <div class="o_acessos_quadro_acoes">
+                    <button type="button" class="btn btn-secondary btn-sm"
+                            t-on-click="() => this.abrirListaPerfis()">
+                        <i class="fa fa-users me-1" aria-hidden="true"/>Perfis
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm"
+                            t-att-disabled="state.carregando"
+                            t-on-click="() => this.recarregar()">
+                        <i class="fa fa-refresh me-1" aria-hidden="true"/>Atualizar
+                    </button>
+                </div>
+            </header>
+
+            <!-- Fail-closed (DEC-032): nenhum nome/dado quando o serviço
+                 recusa o acesso. -->
+            <div t-if="state.negado" class="o_acessos_negado" role="alert">
+                <i class="fa fa-lock me-2" aria-hidden="true"/>
+                Acesso restrito. Esta página é exclusiva da conta de
+                administração técnica.
+            </div>
+
+            <div t-elif="state.erro" class="alert alert-danger m-3" role="alert">
+                <span t-esc="state.erro"/>
+                <button type="button" class="btn btn-link btn-sm"
+                        t-on-click="() => this.recarregar()">Tentar novamente</button>
+            </div>
+
+            <div t-else=""
+                 class="o_acessos_colunas"
+                 t-att-class="{ 'o_acessos_carregando_quadro': state.carregando }">
+
+                <!-- ── Coluna 1: rail de pessoas ──────────────────────────── -->
+                <aside class="o_acessos_rail">
+                    <div class="o_acessos_rail_filtros">
+                        <input type="search"
+                               class="form-control form-control-sm"
+                               placeholder="Buscar por nome ou login"
+                               aria-label="Buscar pessoa por nome ou login"
+                               t-model="state.busca"/>
+                        <label class="form-check o_acessos_toggle">
+                            <input type="checkbox" class="form-check-input"
+                                   t-model="state.apenasSemPerfil"/>
+                            <span class="form-check-label">Sem perfil aplicado</span>
+                        </label>
+                    </div>
+
+                    <ul class="o_acessos_pessoas">
+                        <li t-foreach="pessoasVisiveis" t-as="pessoa"
+                            t-key="pessoa.id"
+                            class="o_acessos_pessoa"
+                            t-att-class="{
+                                'o_acessos_pessoa_selecionada': state.selecionadaId === pessoa.id,
+                                'o_acessos_pessoa_arrastando': state.arrastandoId === pessoa.id,
+                                'o_acessos_pessoa_protegida': pessoa.protegida,
+                            }"
+                            t-att-draggable="arrastoHabilitado"
+                            t-att-title="pessoa.protegida ? 'Conta protegida: abre a matriz, não recebe perfis pelo painel.' : 'Arraste para um card de perfil ou clique para ver a matriz.'"
+                            t-on-dragstart="(ev) => this.onDragStart(ev, pessoa)"
+                            t-on-dragend="() => this.onDragEnd()">
+
+                            <button type="button"
+                                    class="o_acessos_pessoa_botao"
+                                    t-on-click="() => this.selecionarPessoa(pessoa)">
+                                <span class="o_acessos_avatar"
+                                      t-esc="inicial(pessoa.name)"/>
+                                <span class="o_acessos_pessoa_texto">
+                                    <span class="o_acessos_pessoa_nome"
+                                          t-esc="pessoa.name"/>
+                                    <span class="o_acessos_pessoa_login"
+                                          t-esc="pessoa.login"/>
+                                </span>
+                                <i t-if="pessoa.tem_desatualizado"
+                                   class="fa fa-exclamation-triangle o_acessos_pessoa_aviso"
+                                   title="Há perfil aplicado desatualizado nesta pessoa."
+                                   aria-hidden="true"/>
+                                <span t-attf-class="o_acessos_badge {{ badgePessoa(pessoa).classe }}"
+                                      t-att-title="badgePessoa(pessoa).titulo">
+                                    <i t-att-class="badgePessoa(pessoa).icone"
+                                       aria-hidden="true"/>
+                                    <span t-if="badgePessoa(pessoa).rotulo"
+                                          t-esc="badgePessoa(pessoa).rotulo"/>
+                                </span>
+                            </button>
+
+                            <Dropdown t-if="perfisAtivos.length">
+                                <button type="button"
+                                        class="btn btn-link btn-sm o_acessos_atribuir"
+                                        title="Atribuir perfil a esta pessoa (mesma prévia do arrastar)">
+                                    Atribuir perfil…
+                                </button>
+                                <t t-set-slot="content">
+                                    <DropdownItem t-foreach="perfisAtivos"
+                                                  t-as="perfil"
+                                                  t-key="perfil.id"
+                                                  onSelected="() => this.atribuirPerfil(pessoa, perfil)"
+                                                  t-esc="perfil.name"/>
+                                </t>
+                            </Dropdown>
+                        </li>
+                    </ul>
+                    <p t-if="!pessoasVisiveis.length" class="o_acessos_vazio">
+                        Nenhuma pessoa neste filtro.
+                    </p>
+                </aside>
+
+                <!-- ── Coluna 2: cards de perfis ──────────────────────────── -->
+                <section class="o_acessos_cards">
+                    <label class="form-check o_acessos_toggle o_acessos_toggle_arquivados">
+                        <input type="checkbox" class="form-check-input"
+                               t-model="state.mostrarArquivados"/>
+                        <span class="form-check-label">Mostrar arquivados</span>
+                    </label>
+
+                    <div class="o_acessos_cards_grid">
+                        <article t-foreach="perfisVisiveis" t-as="perfil"
+                                 t-key="perfil.id"
+                                 t-attf-class="{{ classeCard(perfil) }} {{ classeDropCard(perfil) }} {{ classeAlvo(perfil) }}"
+                                 t-on-dragover="(ev) => this.onDragOver(ev, perfil)"
+                                 t-on-dragleave="() => this.onDragLeave(perfil)"
+                                 t-on-drop="(ev) => this.onDrop(ev, perfil)">
+
+                            <div class="o_acessos_card_cabecalho">
+                                <div class="o_acessos_card_titulo">
+                                    <strong t-esc="perfil.name"/>
+                                    <span t-if="perfil.ativo"
+                                          class="o_acessos_chip_estado o_acessos_chip_ativo">Ativo</span>
+                                    <span t-else=""
+                                          class="o_acessos_chip_estado o_acessos_chip_arquivado">Arquivado</span>
+                                </div>
+                                <p t-if="perfil.descricao"
+                                   class="o_acessos_card_descricao"
+                                   t-esc="perfil.descricao"/>
+                            </div>
+
+                            <div class="o_acessos_card_areas">
+                                <span t-foreach="perfil.areas" t-as="area"
+                                      t-key="area.area"
+                                      class="o_acessos_chip_area"
+                                      t-att-title="rotuloAreaCard(area)">
+                                    <i class="fa fa-folder-o" aria-hidden="true"/>
+                                    <span t-esc="rotuloAreaCard(area)"/>
+                                </span>
+                                <span t-if="!perfil.areas.length"
+                                      class="text-muted small">Nenhuma área coberta.</span>
+                            </div>
+
+                            <div class="o_acessos_card_contadores">
+                                <div t-foreach="contadoresCard(perfil)"
+                                     t-as="contador" t-key="contador.chave"
+                                     class="o_acessos_contador"
+                                     t-att-title="contador.titulo">
+                                    <span class="o_acessos_contador_valor"
+                                          t-esc="contador.valor"/>
+                                    <span class="o_acessos_contador_rotulo"
+                                          t-esc="contador.rotulo"/>
+                                </div>
+                            </div>
+
+                            <div t-if="perfil.n_desatualizados"
+                                 class="o_acessos_card_aviso">
+                                <i class="fa fa-exclamation-triangle me-1"
+                                   aria-hidden="true"/>
+                                <span t-esc="rotuloDesatualizados(perfil.n_desatualizados)"/>
+                            </div>
+
+                            <div t-if="dicaDropCard(perfil)"
+                                 class="o_acessos_drop_dica">
+                                <i class="fa fa-hand-pointer me-1"
+                                   aria-hidden="true"/>
+                                <span t-esc="dicaDropCard(perfil)"/>
+                            </div>
+
+                            <footer class="o_acessos_card_rodape">
+                                <button type="button" class="btn btn-link btn-sm"
+                                        title="Editar o perfil no formulário existente"
+                                        t-on-click="() => this.abrirPerfil(perfil)">
+                                    <i class="fa fa-pencil me-1"
+                                       aria-hidden="true"/>Editar
+                                </button>
+                                <button type="button" class="btn btn-link btn-sm"
+                                        t-on-click="() => this.alternarExpandido(perfil.id)">
+                                    <i t-attf-class="fa {{ estaExpandido(perfil.id) ? 'fa-chevron-up' : 'fa-chevron-down' }} me-1"
+                                       aria-hidden="true"/>
+                                    <span t-esc="estaExpandido(perfil.id) ? 'Recolher' : 'Expandir'"/>
+                                </button>
+                            </footer>
+
+                            <div t-if="estaExpandido(perfil.id)"
+                                 class="o_acessos_integrantes">
+                                <p class="o_acessos_integrantes_dica">
+                                    Pessoas que receberam o perfil pela
+                                    ferramenta; quem tem os mesmos grupos por
+                                    outra via não entra.
+                                </p>
+                                <ul class="o_acessos_integrantes_lista">
+                                    <li t-foreach="perfil.integrantes"
+                                        t-as="integrante"
+                                        t-key="integrante.vinculo_id">
+                                        <span class="o_acessos_avatar o_acessos_avatar_pequeno"
+                                              t-esc="inicial(integrante.nome)"/>
+                                        <button type="button"
+                                                class="o_acessos_integrante_nome"
+                                                t-on-click="() => this.selecionarPorId(integrante.usuario_id)"
+                                                title="Ver a matriz desta pessoa">
+                                            <span t-esc="integrante.nome"/>
+                                            <span class="o_acessos_integrante_login"
+                                                  t-esc="integrante.login"/>
+                                        </button>
+                                        <span t-if="integrante.desatualizado"
+                                              class="o_acessos_chip_desatualizado">
+                                            desatualizado
+                                        </span>
+                                        <button t-if="integrante.desatualizado"
+                                                type="button"
+                                                class="btn btn-link btn-sm"
+                                                title="Reaplica o perfil atualizando o retrato, com prévia"
+                                                t-on-click="() => this.abrirIntegrante(integrante, 'reaplicar')">
+                                            Reaplicar
+                                        </button>
+                                        <button type="button"
+                                                class="btn btn-link btn-sm o_acessos_retirar"
+                                                title="Retira só o que a ferramenta aplicou; o que vem de outras fontes permanece."
+                                                aria-label="Retirar perfil"
+                                                t-on-click="() => this.abrirIntegrante(integrante, 'retirar')">
+                                            <i class="fa fa-times" aria-hidden="true"/>
+                                        </button>
+                                    </li>
+                                </ul>
+                                <p t-if="!perfil.integrantes.length"
+                                   class="text-muted small">
+                                    Nenhum integrante aplicado pela ferramenta.
+                                </p>
+                            </div>
+                        </article>
+                    </div>
+                    <p t-if="!perfisVisiveis.length" class="o_acessos_vazio">
+                        Nenhum perfil neste filtro.
+                    </p>
+                </section>
+
+                <!-- ── Coluna 3: painel "quem vê o quê" ───────────────────── -->
+                <aside class="o_acessos_painel">
+                    <div t-if="!selecionada" class="o_acessos_painel_vazio">
+                        <i class="fa fa-hand-pointer me-2" aria-hidden="true"/>
+                        Clique numa pessoa do rail para ver o que ela pode fazer.
+                    </div>
+
+                    <t t-else="">
+                        <header class="o_acessos_painel_cabecalho">
+                            <span class="o_acessos_avatar"
+                                  t-esc="inicial(selecionada.name)"/>
+                            <div class="o_acessos_painel_identidade">
+                                <div class="o_acessos_painel_nome"
+                                     t-esc="selecionada.name"/>
+                                <div class="o_acessos_painel_login"
+                                     t-esc="selecionada.login"/>
+                            </div>
+                            <button type="button"
+                                    class="btn btn-link o_acessos_painel_fechar"
+                                    aria-label="Fechar painel"
+                                    title="Fechar painel"
+                                    t-on-click="() => this.fecharPainel()">
+                                <i class="fa fa-times" aria-hidden="true"/>
+                            </button>
+                        </header>
+
+                        <div class="o_acessos_painel_perfis">
+                            <span t-foreach="selecionada.perfis"
+                                  t-as="perfilPessoa"
+                                  t-key="perfilPessoa.vinculo_id"
+                                  t-attf-class="o_acessos_chip_perfil {{ perfilPessoa.desatualizado ? 'o_acessos_chip_perfil_desatualizado' : '' }}"
+                                  t-att-title="perfilPessoa.desatualizado ? 'Vínculo desatualizado: reaplique para atualizar o retrato.' : 'Perfil aplicado pela ferramenta.'">
+                                <i class="fa fa-user-circle" aria-hidden="true"/>
+                                <span t-esc="perfilPessoa.nome"/>
+                                <i t-if="perfilPessoa.desatualizado"
+                                   class="fa fa-exclamation-triangle"
+                                   aria-hidden="true"/>
+                            </span>
+                            <span t-if="!selecionada.perfis.length"
+                                  class="text-muted small">
+                                Nenhum perfil aplicado pela ferramenta.
+                            </span>
+                        </div>
+
+                        <div t-if="state.carregandoMatriz"
+                             class="o_acessos_painel_carregando">
+                            Carregando a matriz…
+                        </div>
+                        <div t-elif="state.erroMatriz"
+                             class="alert alert-danger"
+                             t-esc="state.erroMatriz"/>
+                        <!-- REUSO da fase 1 (DEC-021): o widget só lê
+                             `record.data[name]`; o payload vem de
+                             `matriz_usuario`, fonte única. -->
+                        <AcessosMatrizField t-elif="state.matriz"
+                                            record="{ data: { matriz: state.matriz } }"
+                                            name="'matriz'"
+                                            readonly="true"/>
+                    </t>
+                </aside>
+            </div>
+        </div>
+    </t>
+
+</templates>

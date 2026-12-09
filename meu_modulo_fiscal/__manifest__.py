@@ -65,6 +65,9 @@
         'views/acessos_zerar_views.xml',
         # gestao-acessos-por-funcao: menu Acessos + lista Pessoas (leitura).
         'views/acessos_pessoas_views.xml',
+        # acessos-quadro-visual: menu "Quadro" sob a raiz Acessos (depois da
+        # view que cria o menu raiz). Client action de página cheia.
+        'views/acessos_quadro_views.xml',
         'views/acessos_consulta_views.xml',
         'views/acessos_consulta_pessoa_views.xml',
         'views/acessos_perfis_views.xml',
@@ -235,6 +238,13 @@
             'meu_modulo_fiscal/static/src/js/acessos_matriz.js',
             'meu_modulo_fiscal/static/src/xml/acessos_matriz.xml',
             'meu_modulo_fiscal/static/src/css/acessos_matriz.scss',
+            # acessos-quadro-visual (fase 2): quadro de 3 colunas que REUSA o
+            # widget da matriz. Só backend — NUNCA no bundle do PDV. O JS do
+            # quadro importa a matriz, então vem DEPOIS dela; JS antes do XML
+            # (o template usa os métodos do componente).
+            'meu_modulo_fiscal/static/src/js/acessos_quadro.js',
+            'meu_modulo_fiscal/static/src/xml/acessos_quadro.xml',
+            'meu_modulo_fiscal/static/src/css/acessos_quadro.scss',
         ],
     },
     'installable': True,

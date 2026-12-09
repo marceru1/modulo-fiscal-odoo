@@ -36,3 +36,5 @@ from . import test_acessos_aplicacao
 from . import test_acessos_retirada
 from . import test_acessos_reaplicacao
 from . import test_acessos_zerar
+# Quadro visual de acessos (fase 2: acessos-quadro-visual).
+from . import test_acessos_quadro

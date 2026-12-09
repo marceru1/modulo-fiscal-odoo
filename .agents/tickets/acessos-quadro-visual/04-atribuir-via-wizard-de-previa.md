@@ -1,7 +1,7 @@
 ---
 id: 04
 title: Atribuir perfil pelo quadro via wizard de prévia (botão)
-status: ready-for-agent
+status: review
 blocked_by: [01]
 spec: .agents/specs/acessos-quadro-visual.md
 size: M
@@ -13,7 +13,7 @@ size: M
 
 **Blocked by:** 01 — Quadro navegável com rail de pessoas
 
-**Status:** ready-for-agent
+**Status:** review
 
 **Notas de implementação / reuso**
 - Backend (mesmo arquivo novo `models/acessos_quadro.py`): `acessos.atribuir.perfil.abrir_para_quadro(usuario_id, atribuir_ids, retirar_ids)` (`@api.model`, `_inherit` do wizard): cria o wizard preenchido, chama `action_previsualizar()` e devolve a `act_window` `target new` com `res_id`. **Nunca chama `aplicar`.** Pessoa protegida/inexistente e perfil arquivado/inexistente → `UserError` (via `previsualizar`/`_validar_usuario_alvo`/`_montar_plano`, sem regra nova). Guarda pelo mixin do wizard + `_exigir_administracao_acessos`.

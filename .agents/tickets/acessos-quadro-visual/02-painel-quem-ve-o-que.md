@@ -1,7 +1,7 @@
 ---
 id: 02
 title: Painel "Quem vê o quê" reusando o widget da matriz
-status: ready-for-agent
+status: review
 blocked_by: [01]
 spec: .agents/specs/acessos-quadro-visual.md
 size: S
@@ -13,7 +13,7 @@ size: S
 
 **Blocked by:** 01 — Quadro navegável com rail de pessoas
 
-**Status:** ready-for-agent
+**Status:** review
 
 **Notas de implementação / reuso**
 - Reuso (DEC-021): no template do quadro, `<AcessosMatrizField record="{ data: { matriz: matriz } }" name="'matriz'" readonly="true"/>`, importando `AcessosMatrizField` do módulo da fase 1 e registrando-o em `static components`. **Não** redeclarar `OPERACOES_CRUD` nem helpers, **não** copiar o template. O payload vem de `orm.call("acessos.servico", "matriz_usuario", [id])` — fonte única.

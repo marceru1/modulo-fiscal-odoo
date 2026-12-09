@@ -1,0 +1,545 @@
+// Quadro visual de acessos (acessos-quadro-visual) — estilos escopados no
+// quadro. Nunca no bundle do PDV nem em componentes globais do backend.
+// Cor como semântica herdada da matriz: verde-azulado = perfil da ferramenta,
+// âmbar = alerta/sem perfil/desatualizado, verde = nº de perfis, cinza =
+// ausente. Nenhum significado só por cor: todo chip/badge tem texto e ícone.
+
+.o_acessos_quadro {
+    --o_acessos_teal: #0b5d55;
+    --o_acessos_teal_bg: #e2f4f1;
+    --o_acessos_teal_borda: #8ac7bd;
+    --o_acessos_ambar: #7a5b09;
+    --o_acessos_ambar_bg: #fff8e6;
+    --o_acessos_ambar_borda: #e6cf8f;
+    --o_acessos_verde: #0f5132;
+    --o_acessos_verde_bg: #e8f5ee;
+    --o_acessos_verde_borda: #9ecfb3;
+    --o_acessos_cinza: #8a8f94;
+
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.75rem;
+}
+
+.o_acessos_quadro_cabecalho {
+    align-items: center;
+    border-bottom: 1px solid var(--o-gray-300, #dee2e6);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    padding-bottom: 0.5rem;
+}
+
+.o_acessos_quadro_titulo {
+    font-size: 1.25rem;
+    margin: 0;
+}
+
+.o_acessos_resumo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.o_acessos_resumo_chip {
+    align-items: center;
+    background: var(--o-gray-100, #f8f9fa);
+    border: 1px solid var(--o-gray-300, #dee2e6);
+    border-radius: 1rem;
+    color: inherit;
+    display: inline-flex;
+    font-size: 0.82rem;
+    gap: 0.3rem;
+    padding: 0.1rem 0.55rem;
+}
+
+button.o_acessos_resumo_chip:hover {
+    background: var(--o-gray-200, #eef0f2);
+}
+
+.o_acessos_resumo_sem_perfil.o_acessos_resumo_ativo {
+    background: var(--o_acessos_ambar_bg);
+    border-color: var(--o_acessos_ambar_borda);
+    color: var(--o_acessos_ambar);
+}
+
+.o_acessos_resumo_alerta {
+    background: var(--o_acessos_ambar_bg);
+    border-color: var(--o_acessos_ambar_borda);
+    color: var(--o_acessos_ambar);
+}
+
+.o_acessos_quadro_acoes {
+    display: flex;
+    gap: 0.4rem;
+    margin-left: auto;
+}
+
+.o_acessos_negado {
+    background: var(--o-gray-100, #f8f9fa);
+    border: 1px solid var(--o-gray-300, #dee2e6);
+    border-radius: 0.5rem;
+    color: var(--o_acessos_cinza);
+    margin: 1rem auto;
+    max-width: 34rem;
+    padding: 1rem 1.25rem;
+    text-align: center;
+}
+
+// ── Layout: 3 colunas; estreito empilha rail → cards → painel (DEC-030) ────
+.o_acessos_colunas {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: 300px minmax(0, 1fr) 400px;
+    min-height: 24rem;
+}
+
+@media (max-width: 1100px) {
+    .o_acessos_colunas {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.o_acessos_carregando_quadro {
+    opacity: 0.6;
+}
+
+// ── Rail de pessoas ────────────────────────────────────────────────────────
+.o_acessos_rail {
+    border: 1px solid var(--o-gray-300, #dee2e6);
+    border-radius: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: 78vh;
+    overflow: auto;
+    padding: 0.6rem;
+}
+
+.o_acessos_rail_filtros {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.o_acessos_toggle {
+    font-size: 0.82rem;
+}
+
+.o_acessos_pessoas {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.o_acessos_pessoa {
+    border: 1px solid transparent;
+    border-radius: 0.4rem;
+    display: flex;
+    flex-direction: column;
+
+    &[draggable="true"] {
+        cursor: grab;
+    }
+}
+
+.o_acessos_pessoa_selecionada {
+    background: var(--o_acessos_teal_bg);
+    border-color: var(--o_acessos_teal_borda);
+}
+
+.o_acessos_pessoa_arrastando {
+    opacity: 0.5;
+}
+
+.o_acessos_pessoa_protegida .o_acessos_pessoa_nome {
+    color: var(--o_acessos_cinza);
+}
+
+.o_acessos_pessoa_botao {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    display: flex;
+    gap: 0.45rem;
+    padding: 0.3rem 0.4rem;
+    text-align: left;
+    width: 100%;
+}
+
+.o_acessos_avatar {
+    align-items: center;
+    background: var(--o_acessos_teal_bg);
+    border: 1px solid var(--o_acessos_teal_borda);
+    border-radius: 50%;
+    color: var(--o_acessos_teal);
+    display: inline-flex;
+    flex: 0 0 1.6rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    height: 1.6rem;
+    justify-content: center;
+    width: 1.6rem;
+}
+
+.o_acessos_avatar_pequeno {
+    flex: 0 0 1.3rem;
+    font-size: 0.7rem;
+    height: 1.3rem;
+    width: 1.3rem;
+}
+
+.o_acessos_pessoa_texto {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.o_acessos_pessoa_nome,
+.o_acessos_integrante_nome {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.o_acessos_pessoa_login,
+.o_acessos_integrante_login {
+    color: var(--o_acessos_cinza);
+    font-size: 0.72rem;
+}
+
+.o_acessos_pessoa_aviso {
+    color: var(--o_acessos_ambar);
+}
+
+.o_acessos_badge {
+    align-items: center;
+    border: 1px solid transparent;
+    border-radius: 1rem;
+    display: inline-flex;
+    font-size: 0.72rem;
+    gap: 0.2rem;
+    margin-left: auto;
+    min-width: 1.3rem;
+    padding: 0.05rem 0.4rem;
+}
+
+.o_acessos_badge_ok {
+    background: var(--o_acessos_verde_bg);
+    border-color: var(--o_acessos_verde_borda);
+    color: var(--o_acessos_verde);
+}
+
+.o_acessos_badge_alerta {
+    background: var(--o_acessos_ambar_bg);
+    border-color: var(--o_acessos_ambar_borda);
+    color: var(--o_acessos_ambar);
+}
+
+.o_acessos_badge_protegida {
+    background: var(--o-gray-100, #f8f9fa);
+    border-color: var(--o-gray-300, #dee2e6);
+    color: var(--o_acessos_cinza);
+}
+
+.o_acessos_atribuir {
+    font-size: 0.75rem;
+    padding: 0 0.4rem 0.25rem;
+    text-align: left;
+}
+
+.o_acessos_vazio {
+    color: var(--o_acessos_cinza);
+    font-size: 0.8rem;
+    font-style: italic;
+    margin: 0.4rem 0;
+}
+
+// ── Cards de perfis ────────────────────────────────────────────────────────
+.o_acessos_cards {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.o_acessos_toggle_arquivados {
+    align-self: flex-end;
+}
+
+.o_acessos_cards_grid {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+
+.o_acessos_card {
+    background: #fff;
+    border: 1px solid var(--o-gray-300, #dee2e6);
+    border-radius: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.65rem;
+    position: relative;
+}
+
+.o_acessos_card_ativo {
+    border-left: 4px solid var(--o_acessos_teal_borda);
+}
+
+// Arquivado: tracejado e sem aceitar drop (DEC-028).
+.o_acessos_card_arquivado {
+    background: var(--o-gray-100, #f8f9fa);
+    border-style: dashed;
+    color: var(--o_acessos_cinza);
+}
+
+.o_acessos_card_cabecalho {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.o_acessos_card_titulo {
+    align-items: center;
+    display: flex;
+    gap: 0.4rem;
+}
+
+.o_acessos_chip_estado {
+    border: 1px solid transparent;
+    border-radius: 1rem;
+    font-size: 0.68rem;
+    padding: 0.02rem 0.4rem;
+}
+
+.o_acessos_chip_ativo {
+    background: var(--o_acessos_teal_bg);
+    border-color: var(--o_acessos_teal_borda);
+    color: var(--o_acessos_teal);
+}
+
+.o_acessos_chip_arquivado {
+    background: var(--o-gray-200, #eef0f2);
+    border-color: var(--o-gray-300, #dee2e6);
+    color: var(--o_acessos_cinza);
+}
+
+.o_acessos_card_descricao {
+    color: inherit;
+    font-size: 0.78rem;
+    margin: 0;
+    opacity: 0.85;
+}
+
+.o_acessos_card_areas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.o_acessos_chip_area {
+    align-items: center;
+    background: var(--o_acessos_teal_bg);
+    border: 1px solid var(--o_acessos_teal_borda);
+    border-radius: 1rem;
+    color: var(--o_acessos_teal);
+    display: inline-flex;
+    font-size: 0.72rem;
+    gap: 0.25rem;
+    padding: 0.05rem 0.45rem;
+}
+
+.o_acessos_card_contadores {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.o_acessos_contador {
+    align-items: baseline;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.o_acessos_contador_valor {
+    font-size: 1.1rem;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.o_acessos_contador_rotulo {
+    color: var(--o_acessos_cinza);
+    font-size: 0.7rem;
+}
+
+.o_acessos_card_aviso {
+    background: var(--o_acessos_ambar_bg);
+    border: 1px solid var(--o_acessos_ambar_borda);
+    border-radius: 0.35rem;
+    color: var(--o_acessos_ambar);
+    font-size: 0.75rem;
+    padding: 0.15rem 0.45rem;
+}
+
+.o_acessos_card_rodape {
+    border-top: 1px solid var(--o-gray-200, #eef0f2);
+    display: flex;
+    justify-content: space-between;
+    padding-top: 0.3rem;
+}
+
+.o_acessos_integrantes {
+    border-top: 1px dashed var(--o-gray-300, #dee2e6);
+    padding-top: 0.4rem;
+}
+
+.o_acessos_integrantes_dica {
+    color: var(--o_acessos_cinza);
+    font-size: 0.7rem;
+    margin: 0 0 0.3rem;
+}
+
+.o_acessos_integrantes_lista {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+
+    li {
+        align-items: center;
+        display: flex;
+        gap: 0.35rem;
+    }
+}
+
+.o_acessos_integrante_nome {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+}
+
+.o_acessos_chip_desatualizado {
+    background: var(--o_acessos_ambar_bg);
+    border: 1px solid var(--o_acessos_ambar_borda);
+    border-radius: 1rem;
+    color: var(--o_acessos_ambar);
+    font-size: 0.68rem;
+    padding: 0.02rem 0.4rem;
+}
+
+.o_acessos_retirar {
+    margin-left: auto;
+}
+
+// ── Drag & drop: destaque do alvo, com dica em palavras ────────────────────
+.o_acessos_drop_ok {
+    border-color: var(--o_acessos_teal_borda);
+    box-shadow: 0 0 0 1px var(--o_acessos_teal_borda);
+}
+
+.o_acessos_drop_negado {
+    border-color: var(--o_acessos_ambar_borda);
+    background: var(--o_acessos_ambar_bg);
+}
+
+.o_acessos_drop_alvo {
+    box-shadow: 0 0 0 2px var(--o_acessos_teal);
+}
+
+.o_acessos_drop_dica {
+    background: var(--o-gray-100, #f8f9fa);
+    border-radius: 0.35rem;
+    color: var(--o_acessos_cinza);
+    font-size: 0.72rem;
+    padding: 0.2rem 0.4rem;
+}
+
+// ── Painel "quem vê o quê" ─────────────────────────────────────────────────
+.o_acessos_painel {
+    border: 1px solid var(--o-gray-300, #dee2e6);
+    border-radius: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: 78vh;
+    overflow: auto;
+    padding: 0.6rem;
+}
+
+.o_acessos_painel_vazio {
+    color: var(--o_acessos_cinza);
+    margin: auto;
+    padding: 1rem;
+    text-align: center;
+}
+
+.o_acessos_painel_cabecalho {
+    align-items: center;
+    border-bottom: 1px solid var(--o-gray-200, #eef0f2);
+    display: flex;
+    gap: 0.5rem;
+    padding-bottom: 0.4rem;
+}
+
+.o_acessos_painel_identidade {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.o_acessos_painel_nome {
+    font-weight: 600;
+}
+
+.o_acessos_painel_login {
+    color: var(--o_acessos_cinza);
+    font-size: 0.75rem;
+}
+
+.o_acessos_painel_fechar {
+    margin-left: auto;
+}
+
+.o_acessos_painel_perfis {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.o_acessos_chip_perfil {
+    align-items: center;
+    background: var(--o_acessos_teal_bg);
+    border: 1px solid var(--o_acessos_teal_borda);
+    border-radius: 1rem;
+    color: var(--o_acessos_teal);
+    display: inline-flex;
+    font-size: 0.72rem;
+    gap: 0.25rem;
+    padding: 0.05rem 0.45rem;
+}
+
+.o_acessos_chip_perfil_desatualizado {
+    background: var(--o_acessos_ambar_bg);
+    border-color: var(--o_acessos_ambar_borda);
+    color: var(--o_acessos_ambar);
+}
+
+.o_acessos_painel_carregando {
+    color: var(--o_acessos_cinza);
+    font-style: italic;
+}

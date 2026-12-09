@@ -1,7 +1,7 @@
 ---
 id: 05
 title: Arrastar a pessoa do rail até o card abre a prévia
-status: ready-for-agent
+status: review
 blocked_by: [03, 04]
 spec: .agents/specs/acessos-quadro-visual.md
 size: S
@@ -13,7 +13,7 @@ size: S
 
 **Blocked by:** 03 — Grid de cards de perfis · 04 — Atribuir perfil pelo quadro via wizard de prévia
 
-**Status:** ready-for-agent
+**Status:** review
 
 **Notas de implementação / reuso**
 - HTML5 nativo (DEC-033): `draggable="true"` na pessoa, `dragstart`/`dragend` no rail, `dragover` (com `preventDefault` só se elegível) e `drop` no card. A pessoa arrastada vive em `state.arrastando` — **não** ler `dataTransfer` no `dragover`. Setar `dataTransfer.setData("text/plain", …)` só para o Firefox iniciar o arrasto (sem dado sensível) e `effectAllowed = "copy"`.

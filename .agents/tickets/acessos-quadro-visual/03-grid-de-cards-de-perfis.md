@@ -1,7 +1,7 @@
 ---
 id: 03
 title: Grid de cards de perfis com integrantes e desatualizado
-status: ready-for-agent
+status: review
 blocked_by: [01]
 spec: .agents/specs/acessos-quadro-visual.md
 size: M
@@ -13,7 +13,7 @@ size: M
 
 **Blocked by:** 01 — Quadro navegável com rail de pessoas
 
-**Status:** ready-for-agent
+**Status:** review
 
 **Notas de implementação / reuso**
 - Sem backend novo: tudo vem de `quadro().perfis` (ticket 01). Clicar num integrante seleciona a pessoa no rail/painel (reaproveita o estado do ticket 02 quando existir; antes dele só destaca no rail).

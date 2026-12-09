@@ -1,7 +1,7 @@
 ---
 id: 01
 title: Quadro navegável com rail de pessoas (serviço, menu e guarda)
-status: ready-for-agent
+status: review
 blocked_by: []
 spec: .agents/specs/acessos-quadro-visual.md
 size: M
@@ -13,7 +13,7 @@ size: M
 
 **Blocked by:** None — can start immediately (a branch nasce de `feat/acessos-consulta-matriz`; a matriz da fase 1 só é necessária a partir do ticket 02).
 
-**Status:** ready-for-agent
+**Status:** review
 
 **Notas de implementação / reuso**
 - Backend, arquivo **novo** `models/acessos_quadro.py` (`_inherit = 'acessos.servico'`): `quadro()` com o contrato da spec (pessoas + perfis + resumo; perfis completos já neste ticket para o 03 só renderizar). Guarda `_exigir_administracao_acessos`. `protegida` = `_validar_usuario_alvo` levantando `UserError` (DEC-022) — não duplicar a regra. `areas`/`n_modelos` via `_concessoes_de_grupos` agrupado pela ordem de `_areas_da_matriz`. Registrar o arquivo em `models/__init__.py`.
