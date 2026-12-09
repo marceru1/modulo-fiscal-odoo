@@ -78,6 +78,8 @@ class TestAcessosQuadro(AcessosCenarioMixin, TransactionCase):
         self.assertTrue(comum['sem_perfil'])
         self.assertEqual(comum['n_perfis_ativos'], 0)
         self.assertFalse(comum['tem_desatualizado'])
+        # group_user é nativo, então a pessoa já tem outras fontes de acesso.
+        self.assertTrue(comum['tem_outras_fontes'])
 
     def test_conta_tecnica_e_protegida(self):
         dados = self._quadro()
@@ -86,6 +88,8 @@ class TestAcessosQuadro(AcessosCenarioMixin, TransactionCase):
             self.assertTrue(pessoa['protegida'])
             # Protegida não entra no alerta de "sem perfil aplicado".
             self.assertFalse(pessoa['sem_perfil'])
+            # Contas técnicas têm group_system → outras fontes.
+            self.assertTrue(pessoa['tem_outras_fontes'])
 
     def test_n_perfis_ativos_ignora_arquivado(self):
         self._aplicar_direto(self.comum, [self.perfil_arquivado])
@@ -104,10 +108,28 @@ class TestAcessosQuadro(AcessosCenarioMixin, TransactionCase):
         self.assertEqual(pessoa['n_perfis_ativos'], 1)
         self.assertFalse(pessoa['sem_perfil'])
         self.assertEqual(pessoa['perfis'][0]['perfil_id'], self.perfil_caixa.id)
+        # group_user continua nativo, então ainda há outras fontes.
+        self.assertTrue(pessoa['tem_outras_fontes'])
 
         card = self._perfil(dados, self.perfil_caixa)
         self.assertEqual(card['n_integrantes'], 1)
         self.assertEqual(card['integrantes'][0]['usuario_id'], self.comum.id)
+
+    def test_tem_outras_fontes_quando_grupo_nativo_extra(self):
+        self._aplicar_direto(self.comum, [self.perfil_caixa])
+        self.comum.write({
+            'groups_id': [Command.link(self.grupo_stock_user.id)],
+        })
+        pessoa = self._pessoa(self._quadro(), self.comum)
+
+        self.assertTrue(pessoa['tem_outras_fontes'])
+
+    def test_concessoes_previstas_no_card(self):
+        card = self._perfil(self._quadro(), self.perfil_caixa)
+
+        self.assertIn('concessoes_previstas', card)
+        self.assertIn('PDV', card['concessoes_previstas'])
+        self.assertIn('Consultar', card['concessoes_previstas'])
 
     # ── Payload de perfis ────────────────────────────────────────────────────
     def test_arquivado_sem_vinculo_nao_aparece(self):

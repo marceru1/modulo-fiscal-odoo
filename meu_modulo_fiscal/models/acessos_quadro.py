@@ -70,17 +70,26 @@ class AcessosServicoQuadro(models.AbstractModel):
 
         pessoas = []
         for usuario in usuarios:
+            vinculos_usuario = por_usuario.get(usuario.id, [])
             perfis = [{
                 'vinculo_id': vinculo.id,
                 'perfil_id': vinculo.perfil_id.id,
                 'nome': vinculo.perfil_id.name,
                 'ativo': vinculo.perfil_id.active,
                 'desatualizado': vinculo.desatualizado,
-            } for vinculo in por_usuario.get(usuario.id, [])]
+            } for vinculo in vinculos_usuario]
             protegida = self._pessoa_protegida(usuario)
             n_ativos = len([
                 perfil for perfil in perfis if perfil['ativo']
             ])
+            # Grupos aplicados pela ferramenta nesta pessoa. Se a pessoa tem
+            # grupos nativos além desses, o centro avisa (DEC-034).
+            grupos_do_perfil = set()
+            for vinculo in vinculos_usuario:
+                grupos_do_perfil |= set(vinculo.grupos_aplicados_ids.ids)
+            tem_outras_fontes = bool(
+                set(usuario.groups_id.ids) - grupos_do_perfil
+            )
             pessoas.append({
                 'id': usuario.id,
                 'name': usuario.name,
@@ -94,6 +103,7 @@ class AcessosServicoQuadro(models.AbstractModel):
                 'tem_desatualizado': any(
                     perfil['desatualizado'] for perfil in perfis
                 ),
+                'tem_outras_fontes': tem_outras_fontes,
             })
         return pessoas
 
@@ -145,10 +155,16 @@ class AcessosServicoQuadro(models.AbstractModel):
             if not perfil.active and not integrantes:
                 continue
             areas = self._areas_do_perfil(perfil, rotulos, area_do_modelo)
+            concessoes = self._concessoes_de_grupos(perfil.groups_ids)
             resultado.append({
                 'id': perfil.id,
                 'name': perfil.name,
                 'descricao': perfil.descricao or '',
+                # Texto legível do que o perfil realmente concede no catálogo,
+                # sem jargão interno (DEC-034).
+                'concessoes_previstas': self._formatar_concessoes_de_grupos(
+                    concessoes
+                ),
                 'ativo': perfil.active,
                 'integrantes': integrantes,
                 'n_integrantes': len(integrantes),
