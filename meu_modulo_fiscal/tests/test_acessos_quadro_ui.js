@@ -171,6 +171,8 @@ assert(
     /record="\{ data: \{ matriz: state\.matriz \} \}"/.test(xml),
     "widget recebe record sintético só com `matriz` (contrato da fase 1)"
 );
+assert(xml.includes("Detalhes técnicos"),
+    "matriz vive dentro de 'Detalhes técnicos' recolhível");
 console.log("✓ 4: painel reusa o widget da matriz, sem cópia");
 
 // ── 5: lista FECHADA de RPCs — o drag nunca aplica (DEC-023) ──────────────
@@ -326,6 +328,42 @@ assert.deepStrictEqual(
 );
 console.log("✓ 9: decidirDrop cobre a tabela inteira da spec");
 
+// ── 9b: detecção de acessos de outras fontes (DEC-034) ────────────────────
+const temOutrasFontes = fn("temOutrasFontes(matriz)");
+const matrizSemOutras = {
+    apps: [{
+        linhas: [{
+            origens: [{ tipo: "perfil", rotulo: "Operação de caixa" }],
+        }],
+    }],
+};
+const matrizComGrupoNativo = {
+    apps: [{
+        linhas: [{
+            origens: [
+                { tipo: "perfil", rotulo: "Operação de caixa" },
+                { tipo: "grupo", rotulo: "Funcionários" },
+            ],
+        }],
+    }],
+};
+const matrizComAclPublica = {
+    apps: [{
+        linhas: [{
+            origens: [{ tipo: "sem_grupo", rotulo: "ACL pública" }],
+        }],
+    }],
+};
+assert.strictEqual(temOutrasFontes(matrizSemOutras), false,
+    "só perfil da ferramenta = sem aviso de outras fontes");
+assert.strictEqual(temOutrasFontes(matrizComGrupoNativo), true,
+    "origem grupo nativo dispara o aviso");
+assert.strictEqual(temOutrasFontes(matrizComAclPublica), true,
+    "ACL sem grupo também é outra fonte");
+assert.strictEqual(temOutrasFontes(null), false,
+    "matriz ausente não quebra");
+console.log("✓ 9b: temOutrasFontes detecta origens não-perfil");
+
 // ── 10: estado visual do drop (classe + dica em palavras) ─────────────────
 const estadoDrop = fn("estadoDrop(pessoa, perfil)");
 assert.strictEqual(estadoDrop({ ...pessoaSem, protegida: true }, perfilAtivo).elegivel, false);
@@ -354,6 +392,8 @@ assert(xml.includes("abrirIntegrante(integrante, 'retirar')"),
 assert(xml.includes("abrirIntegrante(integrante, 'reaplicar')"),
     "Reaplicar abre a reaplicação");
 assert(xml.includes("o_acessos_retirar"), "botão de retirar presente");
+assert(xml.includes("Ver pessoas com este perfil"),
+    "cards usam 'Ver pessoas com este perfil' no lugar de Expandir");
 console.log("✓ 11: retirar e reaplicar pelo card");
 
 // ── 12: drag & drop no template (DEC-033) ─────────────────────────────────
@@ -368,6 +408,15 @@ assert(js.includes('matchMedia("(pointer: coarse)")'),
 assert(js.includes('setData("text/plain"'),
     "Firefox precisa de algum dado para iniciar o arrasto");
 console.log("✓ 12: drag nativo com desligamento em ponteiro grosso");
+
+// ── 12b: ação principal e abas (DEC-034) ───────────────────────────────────
+assert(xml.includes("Alterar perfis"),
+    "ação principal do centro abre o wizard de prévia");
+assert(xml.includes("Acessos da pessoa"), "aba de acessos da pessoa");
+assert(xml.includes("Perfis"), "aba de perfis/cartões");
+assert(xml.includes("alternarAba('pessoa')"), "navegação entre abas");
+assert(xml.includes("alternarAba('perfis')"), "navegação entre abas");
+console.log("✓ 12b: ação principal 'Alterar perfis' e abas presentes");
 
 // ── 13: todo helper chamado no template existe na INSTÂNCIA ──────────────
 const chamadasDiretas = [

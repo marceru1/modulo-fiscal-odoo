@@ -163,6 +163,27 @@ export function rotuloAreaCard(area) {
         : `${area.rotulo} · ${area.modelos} modelos`;
 }
 
+/**
+ * A matriz da pessoa indica acessos de outras fontes quando alguma linha tem
+ * origem do tipo 'grupo' (nativo) ou 'sem_grupo' (ACL pública). Perfil puro
+ * não dispara o aviso (DEC-034).
+ */
+export function temOutrasFontes(matriz) {
+    if (!matriz || !matriz.apps) {
+        return false;
+    }
+    for (const app of matriz.apps) {
+        for (const linha of app.linhas || []) {
+            for (const origem of linha.origens || []) {
+                if (origem.tipo === "grupo" || origem.tipo === "sem_grupo") {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 /** Inicial do avatar (sem depender de locale). */
 export function inicial(nome) {
     return String(nome || "").trim().charAt(0).toUpperCase();
@@ -294,6 +315,7 @@ export class AcessosQuadro extends Component {
             erroMatriz: "",
             arrastandoId: null,
             alvoId: null,
+            abaAtiva: "pessoa",
         });
         onWillStart(() => this.recarregar());
     }
@@ -386,6 +408,16 @@ export class AcessosQuadro extends Component {
         this.state.carregandoMatriz = false;
     }
 
+    alternarAba(aba) {
+        this.state.abaAtiva = aba;
+    }
+
+    async alterarPerfis(pessoa) {
+        // Ação principal do centro: abre o wizard de prévia existente sem
+        // pré-selecionar atribuição/retirada (DEC-034).
+        await this.abrirPrevia(pessoa.id, [], []);
+    }
+
     pessoaPorId(usuarioId) {
         return (this.state.dados.pessoas || []).find(
             (pessoa) => pessoa.id === usuarioId
@@ -419,6 +451,16 @@ export class AcessosQuadro extends Component {
 
     get selecionada() {
         return this.pessoaPorId(this.state.selecionadaId);
+    }
+
+    get selecionadaTemOutrasFontes() {
+        // Se a matriz ainda não carregou, confia na flag do payload do quadro
+        // (grupos nativos além dos aplicados pela ferramenta).
+        if (this.state.matriz) {
+            return temOutrasFontes(this.state.matriz);
+        }
+        const pessoa = this.selecionada;
+        return pessoa ? Boolean(pessoa.tem_outras_fontes) : false;
     }
 
     get rotuloSemPerfil() {
@@ -593,6 +635,10 @@ export class AcessosQuadro extends Component {
 
     rotuloDesatualizados(quantidade) {
         return rotuloDesatualizados(quantidade);
+    }
+
+    temOutrasFontes(matriz) {
+        return temOutrasFontes(matriz);
     }
 
     inicial(nome) {
