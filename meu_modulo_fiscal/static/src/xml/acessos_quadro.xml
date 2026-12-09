@@ -167,7 +167,7 @@
                             <div class="o_acessos_painel_pessoa_perfis">
                                 <h2 class="o_acessos_secao_titulo">Perfis aplicados</h2>
                                 <div class="o_acessos_painel_perfis">
-                                    <span t-foreach="selecionada.perfis"
+                                    <span t-foreach="selecionada.perfis || []"
                                           t-as="perfilPessoa"
                                           t-key="perfilPessoa.vinculo_id"
                                           t-attf-class="o_acessos_chip_perfil {{ perfilPessoa.desatualizado ? 'o_acessos_chip_perfil_desatualizado' : '' }}"
@@ -258,7 +258,7 @@
                                 </div>
 
                                 <div class="o_acessos_card_areas">
-                                    <span t-foreach="perfil.areas" t-as="area"
+                                    <span t-foreach="perfil.areas || []" t-as="area"
                                           t-key="area.area"
                                           class="o_acessos_chip_area"
                                           t-att-title="rotuloAreaCard(area)">
@@ -318,7 +318,7 @@
                                         outra via não entra.
                                     </p>
                                     <ul class="o_acessos_integrantes_lista">
-                                        <li t-foreach="perfil.integrantes"
+                                        <li t-foreach="perfil.integrantes || []"
                                             t-as="integrante"
                                             t-key="integrante.vinculo_id">
                                             <span class="o_acessos_avatar o_acessos_avatar_pequeno"

@@ -13,7 +13,7 @@
             </div>
 
             <t t-else="">
-                <div t-foreach="apps" t-as="app" t-key="app.area"
+                <div t-foreach="apps || []" t-as="app" t-key="app.area"
                      class="o_acessos_area">
                     <button type="button" class="o_acessos_area_cabecalho"
                             t-on-click="() => this.alternarArea(app.area)"
@@ -41,7 +41,7 @@
                             </tr>
                         </thead>
                         <tbody>
-                            <tr t-foreach="app.linhas" t-as="linha"
+                            <tr t-foreach="app.linhas || []" t-as="linha"
                                 t-key="linha.modelo">
                                 <th scope="row" class="o_acessos_modelo">
                                     <div>
@@ -65,8 +65,8 @@
                                 <td t-foreach="operacoes" t-as="op"
                                     t-key="op.chave"
                                     class="o_acessos_coluna_operacao">
-                                    <span t-attf-class="o_acessos_chip {{ classeChip(linha.direitos[op.chave]) }}"
-                                          t-att-title="tituloChip(op.rotulo, linha.direitos[op.chave])">
+                                    <span t-attf-class="o_acessos_chip {{ classeChip((linha.direitos || {})[op.chave]) }}"
+                                          t-att-title="tituloChip(op.rotulo, (linha.direitos || {})[op.chave])">
                                         <i t-att-class="op.icone"
                                            aria-hidden="true"/>
                                         <span t-esc="op.rotulo"/>
