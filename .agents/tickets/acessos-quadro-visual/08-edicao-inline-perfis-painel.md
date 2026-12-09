@@ -1,7 +1,7 @@
 ---
 id: 08
 title: Edição inline de perfis no painel da pessoa
-status: in-progress
+status: testing
 blocked_by: [01, 04]
 spec: .agents/specs/acessos-quadro-visual.md
 size: M
