@@ -248,3 +248,21 @@ quadro = {
 **Context:** a origem (rail) e o alvo (cards) são contêineres diferentes; os hooks de arrastar do core são orientados a reordenar dentro de um contêiner (API a verificar na fonte).
 **Decision:** `dragstart`/`dragover`/`drop` nativos do browser; a pessoa arrastada vive no estado do componente (não se lê `dataTransfer` no `dragover`); desligado em ponteiro grosso.
 **Consequences:** sem dependência de API interna do Odoo; cobertura de teste do gesto é a prova ao vivo, e a lógica fica em `decidirDrop`.
+
+---
+
+## Rodada de UI de 09/12 — LAYOUT PESSOA-CENTRADO (feedback do Marcelo no checkpoint; VERDICT: REQUEST CHANGES)
+
+O Marcelo testou o quadro ao vivo e a leitura ficou ruim: "os cartões de perfis ficam com o maior espaço, e a resposta que você foi buscar fica apertada na lateral". Direção vinculante:
+
+1. **A pessoa é o centro:** escolher a pessoa numa lista à esquerda; TODO o restante da tela mostra os acessos atuais DELA, com espaço para leitura.
+2. Perfis aplicados da pessoa em destaque + **explicação direta** quando houver acessos de outras fontes: "Esta pessoa já possui permissões configuradas no Odoo, além dos perfis deste painel."
+3. **Ação principal: "Alterar perfis"** (abre o wizard de prévia existente — o gesto continua nunca aplicando).
+4. **Prévia** do que será acrescentado/retirado antes de confirmar (já existe — manter).
+5. **"Detalhes técnicos"** recolhido: códigos, grupos, heranças e regras ficam dentro dele (a matriz técnica da fase 1 vira o bloco de detalhe, não a superfície primária).
+6. **Aba própria para os cartões de perfis**: descrição compreensível de cada perfil e "Ver pessoas com este perfil" no lugar de "Expandir". **As descrições precisam refletir o que o perfil realmente concede** (concessões previstas já computadas pelo serviço).
+
+### DEC-034: Layout pessoa-centrado
+**Context:** checkpoint do 07 reprovado pelo Marcelo — cards dominavam o centro; a matriz da pessoa ficava apertada na lateral; em viewport estreito o rail empilha e empurra tudo pra baixo (medido: `.o_acessos_colunas` com 1189px de altura em 727px de largura).
+**Decision:** rail de pessoas à esquerda (seleção) + centro = acessos da pessoa selecionada (perfis aplicados, aviso de outras fontes, ação "Alterar perfis", matriz técnica dentro de "Detalhes técnicos") + cartões numa aba separada com "Ver pessoas com este perfil"; drag&drop continua valendo na aba de perfis.
+**Consequences:** o painel direito desaparece como coluna fixa; o widget `acessos_matriz` continua o motor de leitura (DEC-021/DEC-026); a atribuição segue pelo wizard assinado (DEC-023).
