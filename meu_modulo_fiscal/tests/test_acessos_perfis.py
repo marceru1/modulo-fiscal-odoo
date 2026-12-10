@@ -18,9 +18,7 @@ SEED = {
     'perfil_operacao_estoque': ['stock.group_stock_user'],
     'perfil_gestao_estoque': ['stock.group_stock_manager'],
     'perfil_consulta_vendas': ['meu_modulo_fiscal.group_consulta_vendas'],
-    'perfil_contatos_sem_empresas': [
-        'meu_modulo_fiscal.grupo_contatos_restritos',
-    ],
+    'perfil_fornecedores': ['meu_modulo_fiscal.grupo_ver_fornecedores'],
 }
 
 
@@ -166,7 +164,7 @@ class TestAcessosPerfis(TransactionCase):
         ])
         self.assertEqual(
             set(xids_grupos.mapped('name')),
-            {'group_consulta_vendas', 'grupo_contatos_restritos'},
+            {'group_consulta_vendas', 'grupo_ver_fornecedores'},
         )
 
     # ── Concessões previstas ────────────────────────────────────────────────

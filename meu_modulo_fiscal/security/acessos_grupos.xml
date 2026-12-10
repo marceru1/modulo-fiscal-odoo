@@ -17,31 +17,51 @@
             Não concede operação de caixa.</field>
     </record>
 
-    <!-- Contatos restritos: grupo NATIVO sem implied_ids e sem ACL própria —
-         como o "Consulta de vendas" acima. O efeito vem da record rule
-         abaixo: quem TEM o grupo só enxerga contatos do tipo Indivíduo
-         (is_company = False); quem NÃO tem continua vendo tudo. É distribuído
-         apenas pelo perfil "Contatos (sem empresas)" do painel; o install/
+    <!-- acessos-contatos-padrao: INVERSÃO do modelo de contatos.
+         O antigo grupo "Contatos restritos" e a regra que só ele disparava
+         foram substituídos pelo bloqueio PADRÃO em base.group_user (abaixo).
+         DELETE explícito e nesta ordem: a RULE sai ANTES do grupo. Se o grupo
+         fosse apagado com a regra ainda viva, ela ficaria sem grupos — e
+         regra sem grupo é GLOBAL (AND), o que mataria a exceção. -->
+    <delete id="rule_contatos_restritos" model="ir.rule"/>
+    <delete id="grupo_contatos_restritos" model="res.groups"/>
+
+    <!-- Exceção: quem tem este grupo enxerga contatos de Empresa (inclui
+         fornecedores). Grupo nativo sem implied_ids e sem ACL própria —
+         distribuído apenas pelo perfil "Fornecedores" do painel. O install/
          upgrade NÃO atribui o grupo a ninguém. -->
-    <record id="grupo_contatos_restritos" model="res.groups">
-        <field name="name">Contatos restritos</field>
+    <record id="grupo_ver_fornecedores" model="res.groups">
+        <field name="name">Contatos: ver empresas (incl. fornecedores)</field>
         <field name="category_id" ref="base.module_category_hidden"/>
-        <field name="comment">Contatos restritos: oculta contatos de Empresa
-            (inclui fornecedores). O cadastro do tipo Indivíduo continua
-            visível; nenhum outro grupo ou permissão é alterado.</field>
+        <field name="comment">Exceção ao bloqueio padrão de contatos: libera
+            ver e manter contatos do tipo Empresa, incluindo fornecedores.
+            Sem este grupo, o usuário interno só enxerga contatos Indivíduo.</field>
     </record>
 
-    <!-- Record rule NÃO global: só incide sobre quem tem o grupo restritivo.
-         O core não tem ACL de "fornecedor"; a distinção confiável do cadastro
-         é res.partner.is_company (Empresa × Indivíduo) — fornecedores nascem
-         Empresa. Sem o grupo, a regra não vale (o CEO vê tudo). Mudança de
-         ACESSO declarativa: só é aplicada no upgrade (-u), nunca por
-         install/dado/cron. -->
-    <record id="rule_contatos_restritos" model="ir.rule">
-        <field name="name">Contatos restritos: oculta contatos de Empresa</field>
+    <!-- Bloqueador PADRÃO (NON-GLOBAL, grupos=[base.group_user]): todo
+         usuário interno nasce restrito a contatos Indivíduo. NÃO pode ser
+         global: regra global é AND com tudo e anularia a exceção. Regras de
+         grupo são OR entre si (ir_rule.py:_compute_domain), então a exceção
+         abaixo desbloqueia quando o usuário também tem o grupo. -->
+    <record id="rule_contatos_bloqueio_padrao" model="ir.rule">
+        <field name="name">Contatos: bloqueia Empresa por padrão (interno)</field>
         <field name="model_id" ref="base.model_res_partner"/>
-        <field name="groups" eval="[(6, 0, [ref('grupo_contatos_restritos')])]"/>
+        <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
         <field name="domain_force">[('is_company', '=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <!-- Exceção (NON-GLOBAL, grupos=[grupo_ver_fornecedores]): [('id','!=',False)]
+         casa todos os contatos; a OR com o bloqueador libera Indivíduo E
+         Empresa para quem tem o grupo. Sem o grupo, só o bloqueador vale. -->
+    <record id="rule_contatos_ver_fornecedores" model="ir.rule">
+        <field name="name">Contatos: exceção vê Empresa (fornecedores)</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="groups" eval="[(6, 0, [ref('grupo_ver_fornecedores')])]"/>
+        <field name="domain_force">[('id', '!=', False)]</field>
         <field name="perm_read" eval="True"/>
         <field name="perm_write" eval="True"/>
         <field name="perm_create" eval="True"/>

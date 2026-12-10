@@ -5,6 +5,12 @@
          Nenhum perfil é aplicado a usuário; nenhum grupo é atribuído aqui.
          Sem perfil/grupo CEO (DEC-009 — task própria). -->
     <data noupdate="1">
+        <!-- acessos-contatos-padrao: o perfil "Contatos (sem empresas)" foi
+             substituído pelo bloqueio padrão. O seed é noupdate, então a
+             remoção precisa de <delete> explícito (o arquivo é executado no
+             upgrade, mas não atualiza os registros noupdate). -->
+        <delete id="perfil_contatos_sem_empresas" model="acessos.perfil"/>
+
         <record id="perfil_operacao_caixa" model="acessos.perfil">
             <field name="name">Operação de caixa</field>
             <field name="descricao">Operador do PDV: registra vendas e usa o
@@ -40,14 +46,13 @@
             <field name="groups_ids" eval="[(6, 0, [ref('meu_modulo_fiscal.group_consulta_vendas')])]"/>
         </record>
 
-        <record id="perfil_contatos_sem_empresas" model="acessos.perfil">
-            <field name="name">Contatos (sem empresas)</field>
-            <field name="descricao">Restringe o cadastro de contatos: a pessoa
-                passa a enxergar apenas contatos do tipo Indivíduo. Contatos
-                do tipo Empresa — incluindo fornecedores — ficam ocultos pela
-                record rule do grupo, sem alterar outros grupos. NÃO aplicar
-                à CEO: ela precisa enxergar empresas.</field>
-            <field name="groups_ids" eval="[(6, 0, [ref('meu_modulo_fiscal.grupo_contatos_restritos')])]"/>
+        <record id="perfil_fornecedores" model="acessos.perfil">
+            <field name="name">Fornecedores</field>
+            <field name="descricao">Dá visão dos contatos do tipo Empresa
+                (inclui fornecedores). Sem este perfil, o bloqueio padrão só
+                permite enxergar contatos do tipo Indivíduo. Contém apenas o
+                grupo de exceção; não altera outros grupos.</field>
+            <field name="groups_ids" eval="[(6, 0, [ref('meu_modulo_fiscal.grupo_ver_fornecedores')])]"/>
         </record>
     </data>
 </odoo>

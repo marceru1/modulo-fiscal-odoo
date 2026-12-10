@@ -1,15 +1,20 @@
 # -*- coding: utf-8 -*-
-"""Contatos restritos: grupo + record rule por ``is_company``.
+"""Contatos: bloqueio PADRÃO de Empresa + exceção "Fornecedores".
 
-Seam: o motor NATIVO de ACL/record rules no ORM real, com ``with_user``. A
-regra NÃO é global — só incide sobre quem recebe o grupo restritivo. O core
-não tem ACL de "fornecedor"; a distinção confiável do cadastro é
+Semântica do motor (``odoo/addons/base/models/ir_rule.py:_compute_domain``):
+regras de grupo são OR entre si e AND com as globais. O bloqueio é
+NON-GLOBAL em ``base.group_user``; a exceção é NON-GLOBAL em
+``grupo_ver_fornecedores``. Nunca globalizar o bloqueio — global é AND e
+mataria a exceção.
+
+Seam: o motor NATIVO de ACL/record rules no ORM real, com ``with_user``.
+O core não tem ACL de "fornecedor"; a distinção confiável do cadastro é
 ``res.partner.is_company`` (Empresa × Indivíduo) e fornecedores nascem Empresa.
 """
 
 from odoo.tests import TransactionCase
 
-# Menus-raiz que devem passar a exigir base.group_system (acessos_menus.xml).
+# Menus-raiz que devem exigir base.group_system (acessos_menus.xml).
 MENUS_GROUP_SYSTEM = (
     'account.menu_finance',
     'sale.sale_menu_root',
@@ -30,8 +35,8 @@ class TestAcessoContatosRestritos(TransactionCase):
         super().setUpClass()
         cls.grupo_user = cls.env.ref('base.group_user')
         cls.grupo_system = cls.env.ref('base.group_system')
-        cls.grupo_restrito = cls.env.ref(
-            'meu_modulo_fiscal.grupo_contatos_restritos'
+        cls.grupo_ver = cls.env.ref(
+            'meu_modulo_fiscal.grupo_ver_fornecedores'
         )
 
         cls.empresa = cls.env['res.partner'].create({
@@ -52,53 +57,69 @@ class TestAcessoContatosRestritos(TransactionCase):
                 'company_ids': [(6, 0, [cls.env.company.id])],
             })
 
-        cls.restrito = novo_usuario(
-            'contatos_restritos', [cls.grupo_user, cls.grupo_restrito]
+        # Interno sem a exceção: bloqueado por padrão.
+        cls.sem_excecao = novo_usuario(
+            'contatos_sem_excecao', [cls.grupo_user]
         )
-        cls.sem_restricao = novo_usuario(
-            'contatos_sem_restricao', [cls.grupo_user]
+        # Interno com a exceção: vê Empresa e Indivíduo.
+        cls.com_excecao = novo_usuario(
+            'contatos_com_excecao', [cls.grupo_user, cls.grupo_ver]
         )
-        cls.ceo = novo_usuario('contatos_ceo', [cls.grupo_system])
+        # Admin padrão (group_system + group_user) SEM a exceção: também
+        # bloqueado — "ninguém" vê Empresa por padrão.
+        cls.ceo = novo_usuario(
+            'contatos_ceo_padrao', [cls.grupo_system, cls.grupo_user]
+        )
 
     def _buscar(self, usuario):
         return self.env['res.partner'].with_user(usuario).search([
             ('id', 'in', [self.empresa.id, self.individuo.id]),
         ])
 
-    # ── Record rule: quem tem o grupo só enxerga Indivíduo ───────────────────
-    def test_com_grupo_le_individuo(self):
-        self.assertIn(self.individuo, self._buscar(self.restrito))
+    # ── Bloqueio padrão (sem a exceção) ─────────────────────────────────────
+    def test_sem_excecao_ve_individuo(self):
+        self.assertIn(self.individuo, self._buscar(self.sem_excecao))
 
-    def test_com_grupo_nao_ve_empresa(self):
-        self.assertNotIn(self.empresa, self._buscar(self.restrito))
+    def test_sem_excecao_nao_ve_empresa(self):
+        self.assertNotIn(self.empresa, self._buscar(self.sem_excecao))
 
-    def test_sem_grupo_ve_individuo_e_empresa(self):
-        parceiros = self._buscar(self.sem_restricao)
-        self.assertIn(self.individuo, parceiros)
-        self.assertIn(self.empresa, parceiros)
+    # ── Exceção "Fornecedores" ──────────────────────────────────────────────
+    def test_com_excecao_ve_individuo(self):
+        self.assertIn(self.individuo, self._buscar(self.com_excecao))
 
-    def test_ceo_sem_grupo_ve_empresa(self):
-        self.assertIn(self.empresa, self._buscar(self.ceo))
+    def test_com_excecao_ve_empresa(self):
+        self.assertIn(self.empresa, self._buscar(self.com_excecao))
 
-    # ── Grupo e regra ────────────────────────────────────────────────────────
-    def test_grupo_sem_heranca(self):
-        # Sem implied_ids: as permissões continuam vindo do grupo nativo já
-        # existente (group_user); o grupo só RESTRINGE via record rule.
-        self.assertFalse(self.grupo_restrito.implied_ids)
+    # ── O default vale para todo interno (inclusive admin sem exceção) ──────
+    def test_ceo_padrao_nao_ve_empresa(self):
+        self.assertNotIn(self.empresa, self._buscar(self.ceo))
 
-    def test_regra_e_de_grupo_e_nao_global(self):
-        regra = self.env.ref('meu_modulo_fiscal.rule_contatos_restritos')
-        self.assertEqual(regra.groups, self.grupo_restrito)
+    # ── Grupo e regras ──────────────────────────────────────────────────────
+    def test_grupo_excecao_sem_heranca(self):
+        self.assertFalse(self.grupo_ver.implied_ids)
+
+    def test_bloqueio_e_de_grupo_e_nao_global(self):
+        regra = self.env.ref(
+            'meu_modulo_fiscal.rule_contatos_bloqueio_padrao'
+        )
+        # Tem grupo = não global; global (AND) mataria a exceção.
+        self.assertEqual(regra.groups, self.grupo_user)
         self.assertIn('is_company', regra.domain_force)
         self.assertIn('False', regra.domain_force)
 
-    # ── Seed do painel ───────────────────────────────────────────────────────
-    def test_perfil_seed_contem_apenas_o_grupo_restritivo(self):
-        perfil = self.env.ref(
-            'meu_modulo_fiscal.perfil_contatos_sem_empresas'
+    def test_excecao_e_de_grupo_e_nao_global(self):
+        regra = self.env.ref(
+            'meu_modulo_fiscal.rule_contatos_ver_fornecedores'
         )
+        self.assertEqual(regra.groups, self.grupo_ver)
+        self.assertIn('id', regra.domain_force)
+
+    # ── Seed do painel ──────────────────────────────────────────────────────
+    def test_perfil_seed_fornecedores(self):
+        perfil = self.env.ref('meu_modulo_fiscal.perfil_fornecedores')
+        self.assertEqual(perfil.name, 'Fornecedores')
         self.assertLessEqual(len(perfil.name), 60)
-        self.assertEqual(perfil.groups_ids, self.grupo_restrito)
+        self.assertEqual(perfil.groups_ids, self.grupo_ver)
         self.assertEqual(len(perfil.groups_ids), 1)
 
     # ── Menus ────────────────────────────────────────────────────────────────
