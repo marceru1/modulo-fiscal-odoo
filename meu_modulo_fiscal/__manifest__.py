@@ -76,6 +76,10 @@
         # navegação do perfil "Consulta de vendas" (mesmas actions da
         # consulta existente, fora da raiz do PDV).
         'views/acessos_consulta_vendas_menu_views.xml',
+        # acessos-menus-fornecedores: menus-raiz nativos atrás de
+        # base.group_system (registrado após as views de acessos). Aplicado
+        # no upgrade (-u); append (4) preserva grupos já existentes no menu.
+        'views/acessos_menus.xml',
         # nfe-modelo-55: filial destinatária na transferência de estoque
         # (origem da NF-e modelo 55).
         'views/stock_picking_nfe_views.xml',

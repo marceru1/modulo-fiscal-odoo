@@ -16,4 +16,35 @@
             usados pela consulta de vendas, restrita às empresas permitidas.
             Não concede operação de caixa.</field>
     </record>
+
+    <!-- Contatos restritos: grupo NATIVO sem implied_ids e sem ACL própria —
+         como o "Consulta de vendas" acima. O efeito vem da record rule
+         abaixo: quem TEM o grupo só enxerga contatos do tipo Indivíduo
+         (is_company = False); quem NÃO tem continua vendo tudo. É distribuído
+         apenas pelo perfil "Contatos (sem empresas)" do painel; o install/
+         upgrade NÃO atribui o grupo a ninguém. -->
+    <record id="grupo_contatos_restritos" model="res.groups">
+        <field name="name">Contatos restritos</field>
+        <field name="category_id" ref="base.module_category_hidden"/>
+        <field name="comment">Contatos restritos: oculta contatos de Empresa
+            (inclui fornecedores). O cadastro do tipo Indivíduo continua
+            visível; nenhum outro grupo ou permissão é alterado.</field>
+    </record>
+
+    <!-- Record rule NÃO global: só incide sobre quem tem o grupo restritivo.
+         O core não tem ACL de "fornecedor"; a distinção confiável do cadastro
+         é res.partner.is_company (Empresa × Indivíduo) — fornecedores nascem
+         Empresa. Sem o grupo, a regra não vale (o CEO vê tudo). Mudança de
+         ACESSO declarativa: só é aplicada no upgrade (-u), nunca por
+         install/dado/cron. -->
+    <record id="rule_contatos_restritos" model="ir.rule">
+        <field name="name">Contatos restritos: oculta contatos de Empresa</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="groups" eval="[(6, 0, [ref('grupo_contatos_restritos')])]"/>
+        <field name="domain_force">[('is_company', '=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
 </odoo>
