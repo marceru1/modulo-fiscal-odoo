@@ -423,6 +423,60 @@ async function main() {
         console.log("✓ G3: credit 5 + pay_later 23 com limite 23 → excedido");
     }
 
+    // ── Grupo H: poeira de float na fronteira exata do limite ─────────────────
+    // O caso do tester (03/12): ficha mostra saldo 48.35 e limite 58.35
+    // ("falta 10"), compra a prazo de 10 → tem que validar. Sem o corte em
+    // centavos, o credit real (48.3500000004) estourava o limite por poeira.
+
+    // H1: dust UP no credit na fronteira exata → cabe.
+    {
+        const result = _checkLimitePrazo(
+            { name: "Cliente Teste" },
+            10,
+            { credit: 48.3500000001, credit_limit: 58.35 }
+        );
+        assert.strictEqual(
+            result.ok,
+            true,
+            "poeira de float no saldo não deve bloquear a fronteira exata (48.35 + 10 = limite 58.35)"
+        );
+        console.log("✓ H1: credit 48.3500000001 + valor 10 com limite 58.35 → valida");
+    }
+
+    // H2: dust no VALOR a prazo (total de imposto) na fronteira exata → cabe.
+    {
+        const result = _checkLimitePrazo(
+            { name: "Cliente Teste" },
+            10.0000000004,
+            { credit: 48.3499999, credit_limit: 58.35 }
+        );
+        assert.strictEqual(result.ok, true, "poeira no valor não deve bloquear");
+        console.log("✓ H2: valor 10.0000000004 + credit 48.3499999 com limite 58.35 → valida");
+    }
+
+    // H3 (guarda): 1 centavo real acima continua excedido — corte não frouxo.
+    {
+        const result = _checkLimitePrazo(
+            { name: "Cliente Teste" },
+            10,
+            { credit: 48.36, credit_limit: 58.35 }
+        );
+        assert.strictEqual(result.tipo, "excedido", "1 centavo real acima do limite deve bloquear");
+        assert(/58\.35/.test(result.msg), "msg cita o limite arredondado");
+        console.log("✓ H3: credit 48.36 + valor 10 com limite 58.35 → excedido (1 centavo conta)");
+    }
+
+    // H4: limite com só poeira é sem_limite (arredonda pra 0).
+    {
+        const result = _checkLimitePrazo(
+            { name: "Cliente Teste" },
+            10,
+            { credit: 0, credit_limit: 0.0000000001 }
+        );
+        assert.strictEqual(result.tipo, "sem_limite", "limite quase-zero arredonda pra 0 → sem_limite");
+        console.log("✓ H4: limite 0.0000000001 → sem_limite (poeira não conta como limite)");
+    }
+
     // ── Grupo F: contrato do manifest ────────────────────────────────────────
 
     // F1: arquivo está no bundle POS, mas o teste não
