@@ -9,6 +9,17 @@
         'product',
         'point_of_sale',
         'stock',
+        # acessos_menus.xml mexe em menus-raiz nativos — cada módulo que
+        # fornecia um xmlid tocado vira dependência (install -i em DB sem
+        # Vendas crasheava em sale.sale_menu_root).
+        'account',
+        'sale',
+        'hr',
+        'calendar',
+        'mail',
+        'project_todo',
+        'spreadsheet_dashboard',
+        'utm',
     ],
     'data': [
         'data/br.ncm.csv',

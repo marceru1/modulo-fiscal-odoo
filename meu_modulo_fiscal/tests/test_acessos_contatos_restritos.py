@@ -134,6 +134,13 @@ class TestAcessoContatosRestritos(TransactionCase):
                 )
 
     def test_contatos_continua_aberto(self):
-        # Operador precisa achar cliente para a venda a prazo.
+        # Operador precisa achar cliente para a venda a prazo. O app Contacts
+        # é interface opcional (o módulo não depende dele): sem o app instalado
+        # o menu não existe e a asserção não se aplica.
+        contacts_instalado = self.env['ir.module.module'].sudo().search_count(
+            [('name', '=', 'contacts'), ('state', '=', 'installed')]
+        )
+        if not contacts_instalado:
+            self.skipTest('módulo contacts não instalado neste banco de teste')
         contatos = self.env.ref('contacts.menu_contacts')
         self.assertNotIn(self.grupo_system, contatos.groups_id)
