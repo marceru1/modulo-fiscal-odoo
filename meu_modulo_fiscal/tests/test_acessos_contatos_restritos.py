@@ -106,9 +106,10 @@ class TestAcessoContatosRestritos(TransactionCase):
         for xmlid in MENUS_GROUP_SYSTEM:
             with self.subTest(menu=xmlid):
                 menu = self.env.ref(xmlid)
-                self.assertIn(
-                    self.grupo_system, menu.groups_id,
-                    '%s deveria exigir base.group_system' % xmlid,
+                # Replace (6): estado final é SOMENTE base.group_system.
+                self.assertEqual(
+                    menu.groups_id, self.grupo_system,
+                    '%s deveria exigir SOMENTE base.group_system' % xmlid,
                 )
 
     def test_contatos_continua_aberto(self):

@@ -1,43 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <!-- acessos-menus-fornecedores: menus-raiz nativos fora do backoffice do
-         operador, atrás de base.group_system (CEO). Append (4): o grupo é
-         ACRESCENTADO, sem remover grupos que o menu já tenha. Menus SEM grupo
-         passam a exigir group_system; menus que já tinham grupos mantêm a
-         visibilidade atual (ver relatório: 6 dos 10 já tinham grupo).
+         operador, atrás de base.group_system (CEO). REPLACE (6): o estado
+         final de cada menu é EXATAMENTE {base.group_system} — limpa grupos
+         antigos no upgrade (inclusive o base.group_user que o NF-e adicionava
+         em account.menu_finance; esse append foi removido de nfe_menus.xml).
 
          contacts.menu_contacts fica ABERTO de propósito — o operador precisa
          achar cliente para a venda a prazo. O PDV tem grupos próprios e não
          aparece no baseline. Mudança declarativa: só é aplicada no upgrade
          (-u), nunca por install/dado/cron. -->
     <record id="account.menu_finance" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
     <record id="sale.sale_menu_root" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
     <record id="hr.menu_hr_root" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
     <record id="calendar.mail_menu_calendar" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
     <record id="mail.menu_root_discuss" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
     <record id="project_todo.menu_todo_todos" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
     <record id="spreadsheet_dashboard.spreadsheet_dashboard_menu_root" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
     <record id="utm.menu_link_tracker_root" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
     <record id="base.menu_management" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
     <record id="base.menu_tests" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
 </odoo>

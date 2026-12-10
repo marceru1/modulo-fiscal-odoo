@@ -33,6 +33,14 @@ class TestNfeAcesso(NfeTransferMixin, TransactionCase):
             'company_id': cls.env.company.id,
             'company_ids': [(6, 0, [cls.env.company.id])],
         })
+        # Backoffice (CEO): group_system vê Faturamento/NF-e.
+        cls.usuario_sistema = cls.env['res.users'].create({
+            'name': 'Usuário Sistema NF-e',
+            'login': 'nfe_usuario_sistema',
+            'groups_id': [(6, 0, [cls.env.ref('base.group_system').id])],
+            'company_id': cls.env.company.id,
+            'company_ids': [(6, 0, [cls.env.company.id])],
+        })
 
         cls.nota_a = cls.env['nfe.documento']._nfe_obter_ou_criar(
             cls._criar_transferencia(quantidade=3.0)
@@ -64,25 +72,37 @@ class TestNfeAcesso(NfeTransferMixin, TransactionCase):
         with self.assertRaises(AccessError):
             self.nota_b.linha_ids.with_user(self.usuario_nfe).read(['quantidade'])
 
-    # ── Menu ─────────────────────────────────────────────────────────────────
-    def test_menu_nfe_visivel_sem_acesso_a_faturas(self):
+    # ── Menu: NF-e é backoffice-only (grupo base.group_system) ───────────────
+    def test_menu_nfe_so_visivel_para_group_system(self):
         menus = self.env['ir.ui.menu'].with_user(self.usuario_nfe)._visible_menu_ids()
 
-        self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_root').id, menus)
-        self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_notas').id, menus)
-        # O menu pai Faturamento aparece só para pendurar o NF-e...
-        self.assertIn(self.env.ref('account.menu_finance').id, menus)
-        # ...sem abrir as faturas do crediário (ACL de account.move intacta).
+        # Operador interno SEM group_system não vê Faturamento nem a árvore
+        # NF-e (acessos_menus.xml faz replace em account.menu_finance e o
+        # submenu NF-e exige group_system).
+        self.assertNotIn(self.env.ref('account.menu_finance').id, menus)
+        self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_root').id, menus)
+        self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_notas').id, menus)
+        # A ACL de account.move continua barrando as faturas do crediário.
         self.assertNotIn(
             self.env.ref('account.menu_action_move_out_invoice_type').id, menus
         )
         with self.assertRaises(AccessError):
             self.env['account.move'].with_user(self.usuario_nfe).search([])
 
-    def test_configuracao_aparece_para_o_usuario(self):
-        menus = self.env['ir.ui.menu'].with_user(self.usuario_nfe)._visible_menu_ids()
+    def test_menu_nfe_visivel_para_group_system(self):
+        menus = self.env['ir.ui.menu'].with_user(self.usuario_sistema)._visible_menu_ids()
 
+        self.assertIn(self.env.ref('account.menu_finance').id, menus)
+        self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_root').id, menus)
+        self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_notas').id, menus)
         self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_config').id, menus)
+
+    def test_configuracao_so_aparece_para_group_system(self):
+        sem_sistema = self.env['ir.ui.menu'].with_user(self.usuario_nfe)._visible_menu_ids()
+        self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_config').id, sem_sistema)
+
+        com_sistema = self.env['ir.ui.menu'].with_user(self.usuario_sistema)._visible_menu_ids()
+        self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_config').id, com_sistema)
 
     # ── Lista e filtros ──────────────────────────────────────────────────────
     def test_lista_sem_criacao_avulsa(self):

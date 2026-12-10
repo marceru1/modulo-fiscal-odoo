@@ -3,34 +3,31 @@
     <!--
         Menu Faturamento → NF-e (tickets 02 e 06).
 
-        O menu pai "Faturamento" é do módulo account (account.menu_finance),
-        já instalado via point_of_sale. Acrescentar base.group_user (m2m: só
-        ADICIONA) deixa o Faturamento visível a QUALQUER usuário interno sem
-        dar permissão sobre faturas: a visibilidade dos menus de ação continua
-        barrada pela ACL de account.move (ir_ui_menu.py:110-128 —
-        "access.check(model, 'read')"), e as faturas do crediário exigem grupo
-        de contabilidade (account/security/ir.model.access.csv:40-42).
+        ACESSO (acessos-menus-fornecedores): o menu pai "Faturamento" é do
+        módulo account (account.menu_finance) e o acesso agora é governado
+        por views/acessos_menus.xml (replace → só base.group_system). O append
+        de base.group_user que existia aqui foi REMOVIDO: uma fonte só
+        governa a visibilidade. NF-e é BACKOFFICE-ONLY — o submenu inteiro
+        também exige group_system. (Em _visible_menu_ids o menu com action é
+        filtrado pelo PRÓPRIO grupo; restringir só o pai não bastaria.)
     -->
-    <record id="account.menu_finance" model="ir.ui.menu">
-        <field name="groups_id" eval="[(4, ref('base.group_user'))]"/>
+    <record id="menu_nfe_root" model="ir.ui.menu">
+        <field name="name">NF-e</field>
+        <field name="parent_id" ref="account.menu_finance"/>
+        <field name="sequence">95</field>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
 
-    <menuitem id="menu_nfe_root"
-              name="NF-e"
-              parent="account.menu_finance"
-              sequence="95"/>
-
     <!--
-        groups_id zerado EXPLICITAMENTE: em bases que já tiveram os grupos,
-        omitir o campo deixaria o vínculo antigo até o _process_end apagar o
-        grupo no fim do upgrade. Com o clear, o menu já nasce sem restrição.
+        groups_id = group_system EXPLÍCITO (replace 6): em bases que já
+        tiveram outros grupos, o replace limpa o vínculo antigo no upgrade.
     -->
     <record id="menu_nfe_notas" model="ir.ui.menu">
         <field name="name">Notas fiscais</field>
         <field name="parent_id" ref="menu_nfe_root"/>
         <field name="action" ref="action_nfe_documento"/>
         <field name="sequence">10</field>
-        <field name="groups_id" eval="[(5, 0, 0)]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
 
     <record id="menu_nfe_config" model="ir.ui.menu">
@@ -38,6 +35,6 @@
         <field name="parent_id" ref="menu_nfe_root"/>
         <field name="action" ref="action_nfe_config"/>
         <field name="sequence">20</field>
-        <field name="groups_id" eval="[(5, 0, 0)]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
     </record>
 </odoo>
