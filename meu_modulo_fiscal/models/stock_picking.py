@@ -62,7 +62,8 @@ class StockPicking(models.Model):
         default="Transferência de mercadoria",
     )
     x_nfe_forma_pagamento = fields.Selection(
-        [('0', '0 - À vista'), ('1', '1 - A prazo'), ('2', '2 - Outros')],
+        [('0', '0 - À vista'), ('1', '1 - A prazo'), ('2', '2 - Outros'),
+         ('sem_pagamento', 'Sem pagamento')],
         string="Forma de pagamento",
         default='2',
         required=True,
