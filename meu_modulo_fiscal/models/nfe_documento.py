@@ -15,8 +15,10 @@ Dados do documento são SNAPSHOT: preenchidos na primeira preparação e não
 recalculados ao reabrir (tickets 05 e 07 completam os valores).
 """
 
+import logging
 import re
 
+import requests
 from psycopg2 import IntegrityError
 
 from odoo import _, api, fields, models
@@ -32,10 +34,26 @@ from .nfe_config import (
     UF_IBGE_SELECTION,
 )
 
+_logger = logging.getLogger(__name__)
+
 NFE_STATE_SELECTION = [
     ('rascunho', 'Rascunho'),
     ('validada', 'Validada'),
+    ('enviada', 'Enviada ao middleware'),
 ]
+
+# Path do webhook NF-e do middleware (contrato nfe-webhook-api-contrato,
+# 09/12/2026). A base URL é a MESMA do webhook do PDV (meu_modulo_fiscal.
+# middleware_url); só trocam o path e o token.
+NFE_WEBHOOK_PATH = '/api/odoo/nfe'
+
+# Whitelist de tributos da emissão v1: o webhook aceita qualquer CST (store
+# cru), mas a EMISSÃO v1 do middleware só emite alíquota zero (CSOSN
+# 102/103/400 + PIS/COFINS 07). Nota fora da whitelist que entrar no
+# middleware é nota presa: o Odoo bloqueia na própria validação (contrato,
+# item 5 de "esperado do lado do Odoo").
+CSOSN_EMISSAO_V1 = ('102', '103', '400')
+CST_PISCOFINS_EMISSAO_V1 = '07'
 
 # Sigla da UF → código IBGE usado no nfe.config/snapshot.
 UF_POR_SIGLA = {
@@ -230,6 +248,20 @@ class NfeDocumento(models.Model):
         readonly=True,
     )
 
+    # Recibo do webhook NF-e: a resposta do POST é recibo de fila — NUNCA
+    # autorização. Chave, número, protocolo e XML chegam DEPOIS pelo callback
+    # de retorno (contrato a fechar na fase do emissor).
+    nfe_middleware_documento_id = fields.Integer(
+        string="Documento no middleware",
+        readonly=True,
+        help="ID do documento registrado no middleware no momento do POST. "
+             "Não é número fiscal: a numeração é controlada pelo middleware.",
+    )
+    nfe_enviada_em = fields.Datetime(
+        string="Enviada ao middleware em",
+        readonly=True,
+    )
+
     _sql_constraints = [
         ('picking_uniq', 'unique(picking_id)',
          'Já existe uma NF-e para esta transferência.'),
@@ -263,6 +295,7 @@ class NfeDocumento(models.Model):
     CAMPOS_ORIGEM = (
         'name', 'picking_id', 'company_id', 'filial_id', 'state',
         'pendencias', 'data_movimentacao', 'data_preparacao',
+        'nfe_middleware_documento_id', 'nfe_enviada_em',
     )
 
     def write(self, vals):
@@ -279,7 +312,11 @@ class NfeDocumento(models.Model):
         if fiscal:
             # Correção fiscal em nota Validada exige nova validação
             # (spec, decisão 6): volta para Rascunho.
-            if any(documento.state == 'validada' for documento in self):
+            if any(documento.state in ('validada', 'enviada') for documento in self):
+                # Correção fiscal em nota Validada ou já Enviada exige nova
+                # validação (spec, decisão 6): volta para Rascunho. Na nota
+                # Enviada, a referência não muda — o reenvio posterior fica
+                # seguro pela idempotência do middleware.
                 vals = dict(vals, state='rascunho', pendencias=False)
         return super().write(vals)
 
@@ -334,16 +371,15 @@ class NfeDocumento(models.Model):
         self.sudo().write(vals)
         return self._nfe_acao_reabrir()
 
-    # ── Emissão (ticket 09): simulação, sem transmissão ──────────────────────
-    NFE_SIMULACAO_TAG = 'meu_modulo_fiscal.nfe_simulacao'
-
+    # ── Emissão: transmissão server-side (contrato v1 do webhook NF-e) ───────
     def nfe_emitir(self):
-        """Botão **Emitir** de uma nota Validada.
+        """Botão **Emitir** de uma nota Validada: transmite ao middleware.
 
         Repete a conferência no servidor (elegibilidade, acesso e
-        consistência) e devolve o JSON preliminar para a action client, que
-        faz ``console.log`` e avisa que nada foi emitido. Nenhuma requisição
-        ao middleware/SEFAZ, nenhum número fiscal fictício.
+        consistência) e faz o POST no webhook NF-e (contrato
+        ``.agents/specs/nfe-webhook-api-contrato.md`` do middleware). A
+        resposta é RECIBO de fila — não é autorização: chave, número,
+        protocolo e XML chegam depois pelo callback do middleware.
         """
         self.ensure_one()
         if self.state != 'validada':
@@ -353,19 +389,187 @@ class NfeDocumento(models.Model):
             raise UserError(
                 _("A NF-e deixou de estar consistente:\n%s") % "\n".join(pendencias)
             )
+        return self._nfe_enviar_middleware()
+
+    def _nfe_config_webhook(self):
+        """(url completa, token) do webhook NF-e, lidos em runtime.
+
+        Base URL MESMA do PDV (``meu_modulo_fiscal.middleware_url``); token
+        PRÓPRIO (``meu_modulo_fiscal.nfe_webhook_secret``), nunca o secret do
+        PDV. Sem fallback de os.environ — NF-e nova, fail-closed.
+        """
+        parametro = self.env['ir.config_parameter'].sudo()
+        url = (parametro.get_param('meu_modulo_fiscal.middleware_url') or '').strip()
+        if not url:
+            raise UserError(_(
+                "URL do middleware não configurada "
+                "(meu_modulo_fiscal.middleware_url) — a NF-e não tem por onde ser enviada."
+            ))
+        token = (parametro.get_param('meu_modulo_fiscal.nfe_webhook_secret') or '').strip()
+        if not token:
+            raise UserError(_(
+                "Token do webhook NF-e não configurado "
+                "(meu_modulo_fiscal.nfe_webhook_secret). Ele é SEPARADO do "
+                "secret do PDV; em dev/TEST o middleware usa '0000'."
+            ))
+        return url.rstrip('/') + NFE_WEBHOOK_PATH, token
+
+    def _nfe_webhook_timeout(self):
+        """Timeout do POST NF-e em segundos (default 10, configurável).
+
+        A resposta é apenas o recibo: o middleware registra e enfileira — a
+        autorização SEFAZ acontece na fila própria, depois.
+        """
+        param = self.env['ir.config_parameter'].sudo().get_param(
+            'meu_modulo_fiscal.nfe_webhook_timeout'
+        )
+        try:
+            valor = float(param) if param is not None and param != '' else 10.0
+            return max(valor, 1)  # mínimo 1s (requests rejeita timeout <= 0)
+        except (ValueError, TypeError):
+            return 10.0
+
+    def _nfe_corpo_resposta(self, resposta):
+        """JSON do corpo, ou {} quando o corpo não é JSON (ex.: HTML do 429)."""
+        try:
+            return resposta.json() or {}
+        except ValueError:
+            return {}
+
+    def _nfe_enviar_middleware(self):
+        """POST do payload no webhook NF-e — a simulação do navegador
+        (ticket 09) foi aposentada por transmissão server-side, com o MESMO
+        JSON e o mesmo shape (contrato: não alterar o snapshot).
+
+        Contrato das respostas:
+        - 200 sucesso/ja_recebido → marca 'Enviada ao middleware' com o
+          documento_id do recibo (reenvio é seguro: idempotência por
+          nota.referencia);
+        - 422 erro_fiscal → mensagem do erro direto ao operador;
+        - 422 erro_validacao → bug no payload (triagem técnica);
+        - 401/429/500 e falha de rede → a nota continua Validada: o botão
+          pode ser clicado de novo.
+
+        Nunca loga o token. A resposta NÃO traz chave/protocolo/XML — isso
+        vem pelo callback de retorno (contrato a fechar na fase do emissor).
+        """
+        self.ensure_one()
+        url, token = self._nfe_config_webhook()
         carga = self._nfe_preparar_envio()
+        _logger.debug("[NF-e] %s: payload do POST: %r", self.name, carga)
+        try:
+            resposta = requests.post(
+                url,
+                json=carga,
+                headers={'X-Webhook-Token': token},
+                timeout=self._nfe_webhook_timeout(),
+            )
+        except requests.exceptions.RequestException as erro:
+            _logger.warning(
+                "[NF-e] %s: middleware inacessível (%s).",
+                self.name, type(erro).__name__,
+            )
+            raise UserError(_(
+                "Não foi possível falar com o middleware (%s). A nota continua "
+                "Validada: resolvida a rede/config, clique Emitir de novo."
+            ) % type(erro).__name__) from erro
+
+        corpo = self._nfe_corpo_resposta(resposta)
+        if resposta.status_code == 200:
+            return self._nfe_recibo_enviada(corpo)
+        if resposta.status_code == 422 and corpo.get('status') == 'erro_fiscal':
+            # Recusa de NEGÓCIO (ex.: 'Emissor NF-e não configurado
+            # (NFE_EMITENTE_CNPJ ausente).') — mensagem é pro operador.
+            raise UserError(
+                corpo.get('erro') or _("Recusa fiscal do middleware sem mensagem.")
+            )
+        if resposta.status_code == 422:
+            # erro_validacao: payload fora do schema — bug do caller.
+            _logger.warning(
+                "[NF-e] %s: 422 erro_validacao: %s",
+                self.name, corpo.get('errors'),
+            )
+            raise UserError(_(
+                "O middleware recusou a ESTRUTURA do payload (erro_validacao) — "
+                "não é problema fiscal do operador: triagem técnica necessária "
+                "(detalhes no log do servidor)."
+            ))
+        if resposta.status_code == 401:
+            _logger.warning("[NF-e] %s: 401 token recusado.", self.name)
+            raise UserError(_(
+                "Token do webhook NF-e recusado (401): confira o 'Token Webhook "
+                "NF-e' nas configurações do Odoo e o env ODOO_NFE_WEBHOOK_SECRET "
+                "do middleware. A nota continua Validada."
+            ))
+        if resposta.status_code == 429:
+            _logger.warning("[NF-e] %s: 429 rate limit.", self.name)
+            raise UserError(_(
+                "Rate limit do middleware atingido (~60/min). Espere um minuto "
+                "e clique Emitir de novo."
+            ))
+        _logger.warning(
+            "[NF-e] %s: HTTP %s, corpo %s.",
+            self.name, resposta.status_code, str(corpo)[:200],
+        )
+        raise UserError(_(
+            "Falha interna no middleware (HTTP %s). Pode clicar Emitir de novo: "
+            "o reenvio é seguro (idempotência por referência)."
+        ) % resposta.status_code)
+
+    def _nfe_recibo_enviada(self, corpo):
+        """200 sucesso/ja_recebido: grava o recibo e informa o operador."""
+        status = (corpo.get('status') or '').lower()
+        if status not in ('sucesso', 'ja_recebido'):
+            _logger.warning(
+                "[NF-e] %s: 200 com corpo inesperado: %s",
+                self.name, str(corpo)[:200],
+            )
+            raise UserError(_(
+                "Middleware respondeu 200 com corpo inesperado: a nota NÃO foi "
+                "marcada como enviada (detalhe no log do servidor)."
+            ))
+        documento_id = corpo.get('documento_id') or False
+        self.sudo().write({
+            'state': 'enviada',
+            'nfe_middleware_documento_id': documento_id,
+            'nfe_enviada_em': fields.Datetime.now(),
+        })
+        if status == 'ja_recebido':
+            mensagem = _(
+                "%(nota)s: reenvio OK — o middleware já tinha esta referência "
+                "(idempotência), documento #%(documento)s."
+            )
+        else:
+            mensagem = _(
+                "%(nota)s: registrada no middleware e na fila de emissão "
+                "(documento #%(documento)s)."
+            )
+        _logger.info(
+            "[NF-e] %s: %s no middleware (documento_id=%s) — recibo, não autorização.",
+            self.name, status, documento_id or '?',
+        )
+        mensagem = mensagem % {'nota': self.name, 'documento': documento_id or '?'}
         return {
             'type': 'ir.actions.client',
-            'tag': self.NFE_SIMULACAO_TAG,
-            'params': {'json': carga},
+            'tag': 'display_notification',
+            'params': {
+                'title': _("NF-e"),
+                'message': mensagem + " " + _(
+                    "Chave, número, protocolo e XML chegam depois, pelo "
+                    "callback de retorno."
+                ),
+                'type': 'success',
+                'sticky': False,
+            },
         }
 
     def _nfe_preparar_envio(self):
-        """Ponto único de integração com o middleware (próxima etapa).
+        """Monta o JSON enviado ao webhook NF-e (o middleware armazena o
+        payload CRU; campos extras são tolerados e forward-compatible).
 
-        Hoje devolve o JSON preliminar; não faz HTTP. O contrato definitivo
-        pode exigir novos campos — este JSON não é prova de completude
-        fiscal (spec, decisão 6).
+        Mesma forma desde a simulação de 03/12, com os ajustes de 09/12 (UF
+        como sigla, ``codigo_produto``, unidade fiscal curta e pagamento 90).
+        Não faz HTTP — a transmissão é ``_nfe_enviar_middleware``.
 
         Os blocos Emitente/Destinatária são lidos do SNAPSHOT da nota
         (spec 6.1): nada de reler cadastros a cada Emitir, e nenhum dado
@@ -980,10 +1184,9 @@ class NfeDocumentoLinha(models.Model):
         if fiscal:
             # Ajuste tributário por item em nota Validada exige nova validação.
             # ``sudo``: a transição de estado é controlada no write do documento.
-            self.documento_id.filtered(lambda doc: doc.state == 'validada').sudo().write({
-                'state': 'rascunho',
-                'pendencias': False,
-            })
+            self.documento_id.filtered(
+                lambda doc: doc.state in ('validada', 'enviada')
+            ).sudo().write({'state': 'rascunho', 'pendencias': False})
         return resultado
 
     def _nfe_unidade_fiscal(self):
@@ -1023,9 +1226,30 @@ class NfeDocumentoLinha(models.Model):
             faltando.append("CST PIS")
         if not self.cofins_cst:
             faltando.append("CST COFINS")
-        return [
+        pendencias = [
             "Produto %s: %s ausente." % (rotulo, nome) for nome in faltando
         ]
+        # Emissão v1 do middleware só emite alíquota zero (contrato 09/12):
+        # CST fora da whitelist entra no webhook e FALHA na emissão
+        # (erro_fiscal) — bloqueia aqui pra não criar nota presa.
+        if self.icms_cst_csosn and self.icms_cst_csosn not in CSOSN_EMISSAO_V1:
+            pendencias.append(
+                "Produto %s: ICMS (CST/CSOSN) '%s' fora da emissão v1 "
+                "(somente %s)." % (
+                    rotulo, self.icms_cst_csosn, ", ".join(CSOSN_EMISSAO_V1),
+                )
+            )
+        if self.pis_cst and self.pis_cst != CST_PISCOFINS_EMISSAO_V1:
+            pendencias.append(
+                "Produto %s: CST PIS '%s' fora da emissão v1 (somente '%s')."
+                % (rotulo, self.pis_cst, CST_PISCOFINS_EMISSAO_V1)
+            )
+        if self.cofins_cst and self.cofins_cst != CST_PISCOFINS_EMISSAO_V1:
+            pendencias.append(
+                "Produto %s: CST COFINS '%s' fora da emissão v1 (somente '%s')."
+                % (rotulo, self.cofins_cst, CST_PISCOFINS_EMISSAO_V1)
+            )
+        return pendencias
 
     @api.depends('quantidade', 'custo_unitario', 'currency_id')
     def _compute_total_linha(self):

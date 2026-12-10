@@ -22,7 +22,7 @@
                     <button name="nfe_emitir" type="object" string="Emitir"
                             class="btn-primary"
                             invisible="state != 'validada' or divergente"
-                            confirm="Emitir agora? Nesta etapa é apenas uma simulação: nenhuma NF-e será emitida."/>
+                            confirm="Enviar esta NF-e ao middleware? O POST é real e coloca a nota na fila de emissão: a resposta é um recibo, NÃO é autorização."/>
                     <button name="nfe_atualizar_da_transferencia" type="object"
                             string="Atualizar da transferência"
                             class="btn-secondary"
@@ -38,7 +38,7 @@
                             class="btn-secondary"
                             confirm="Recapturar identificação e endereços das abas NF-e das duas empresas? A nota volta para Rascunho; itens, quantidades e custos são preservados."/>
                     <field name="divergente" invisible="1"/>
-                    <field name="state" widget="statusbar" statusbar_visible="rascunho,validada"/>
+                    <field name="state" widget="statusbar" statusbar_visible="rascunho,validada,enviada"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -67,6 +67,11 @@
                         <group string="Empresas">
                             <field name="company_id"/>
                             <field name="filial_id"/>
+                        </group>
+                        <group string="Middleware"
+                               invisible="not nfe_middleware_documento_id and not nfe_enviada_em">
+                            <field name="nfe_middleware_documento_id"/>
+                            <field name="nfe_enviada_em"/>
                         </group>
                     </group>
                     <notebook>
@@ -196,7 +201,8 @@
                 <field name="total_produtos" sum="Total dos produtos"/>
                 <field name="state" widget="badge"
                        decoration-info="state == 'rascunho'"
-                       decoration-success="state == 'validada'"/>
+                       decoration-success="state == 'validada'"
+                       decoration-primary="state == 'enviada'"/>
             </list>
         </field>
     </record>
@@ -214,6 +220,7 @@
                 <separator/>
                 <filter name="situacao_rascunho" string="Rascunho" domain="[('state', '=', 'rascunho')]"/>
                 <filter name="situacao_validada" string="Validada" domain="[('state', '=', 'validada')]"/>
+                <filter name="situacao_enviada" string="Enviada ao middleware" domain="[('state', '=', 'enviada')]"/>
                 <group expand="0" string="Agrupar por">
                     <filter name="agrupar_empresa" string="Empresa" context="{'group_by': 'company_id'}"/>
                     <filter name="agrupar_filial" string="Filial" context="{'group_by': 'filial_id'}"/>
