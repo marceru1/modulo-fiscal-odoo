@@ -444,6 +444,7 @@ class AcessosZerar(models.TransientModel):
             'name': _('Zerar acessos (baseline)'),
             'res_model': self._name,
             'res_id': self.id,
+            'views': [[False, 'form']],
             'view_mode': 'form',
             'target': 'new',
         }

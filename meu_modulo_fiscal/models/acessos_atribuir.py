@@ -51,6 +51,7 @@ class AcessosAtribuirPerfil(models.TransientModel):
             'name': _('Prévia de perfis'),
             'res_model': self._name,
             'res_id': self.id,
+            'views': [[False, 'form']],
             'view_mode': 'form',
             'target': 'new',
         }
@@ -122,6 +123,7 @@ class ResUsers(models.Model):
             'type': 'ir.actions.act_window',
             'name': _('Perfis de %s', self.name),
             'res_model': 'acessos.atribuir.perfil',
+            'views': [[False, 'form']],
             'view_mode': 'form',
             'target': 'new',
             'context': {'default_usuario_id': self.id},

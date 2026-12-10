@@ -69,6 +69,7 @@ class ResUsers(models.Model):
             'type': 'ir.actions.act_window',
             'name': _('Acessos de %s', self.name),
             'res_model': 'acessos.consulta.pessoa',
+            'views': [[False, 'form']],
             'view_mode': 'form',
             'target': 'new',
             # A matriz precisa de largura: o core dimensiona o diálogo de

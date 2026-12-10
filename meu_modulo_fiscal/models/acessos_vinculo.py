@@ -72,6 +72,7 @@ class AcessosVinculo(models.Model):
             'type': 'ir.actions.act_window',
             'name': _('Reaplicar perfil: %s', perfil.name),
             'res_model': 'acessos.atribuir.perfil',
+            'views': [[False, 'form']],
             'view_mode': 'form',
             'target': 'new',
             'context': {
