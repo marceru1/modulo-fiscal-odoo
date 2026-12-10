@@ -6,7 +6,7 @@
         <field name="name">acessos.atribuir.perfil.form</field>
         <field name="model">acessos.atribuir.perfil</field>
         <field name="arch" type="xml">
-            <form string="Perfis da pessoa" create="false" edit="false">
+            <form string="Perfis da pessoa" create="false" edit="true">
                 <sheet>
                     <div class="alert alert-info" role="alert">
                         A prévia é calculada no servidor e não altera nada.

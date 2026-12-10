@@ -182,7 +182,7 @@
                             <div class="o_acessos_painel_pessoa_perfis">
                                 <h2 class="o_acessos_secao_titulo">Perfis aplicados</h2>
                                 <div class="o_acessos_painel_perfis">
-                                    <span t-foreach="perfisAplicadosVisiveis"
+                                    <span t-foreach="perfisAplicadosVisiveis || []"
                                           t-as="perfilPessoa"
                                           t-key="perfilPessoa.vinculo_id"
                                           t-attf-class="o_acessos_chip_perfil {{ perfilPessoa.desatualizado ? 'o_acessos_chip_perfil_desatualizado' : '' }} {{ state.editando ? 'o_acessos_chip_perfil_removivel' : '' }}"
@@ -215,7 +215,7 @@
                                         <option value="" selected="1" disabled="1">
                                             Adicionar perfil…
                                         </option>
-                                        <option t-foreach="perfisDisponiveis"
+                                        <option t-foreach="perfisDisponiveis || []"
                                                 t-as="perfilDisponivel"
                                                 t-key="perfilDisponivel.id"
                                                 t-att-value="perfilDisponivel.id"
