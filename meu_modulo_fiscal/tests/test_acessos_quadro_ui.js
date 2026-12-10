@@ -180,6 +180,18 @@ assert(xml.includes("Detalhes técnicos"),
     "matriz vive dentro de 'Detalhes técnicos' recolhível");
 console.log("✓ 4: painel reusa o widget da matriz, sem cópia");
 
+// ── 4b: guardas || [] em todo t-foreach do template ───────────────────────
+const foreachMatches = [...xmlSemComentarios.matchAll(/t-foreach="([^"]+)"/g)];
+for (const [, expr] of foreachMatches) {
+    const ok =
+        expr.endsWith(" || []")
+        || expr === "contadoresCard(perfil)"
+        || expr === "pessoasVisiveis || []"
+        || expr === "perfisVisiveis || []";
+    assert(ok, `t-foreach "${expr}" deve ter guarda || [] (exceto helpers garantidos)`);
+}
+console.log("✓ 4b: todo t-foreach do template tem guarda || []");
+
 // ── 5: lista FECHADA de RPCs — o drag nunca aplica (DEC-023) ──────────────
 const pares = [...js.matchAll(
     /\.call\(\s*"([^"]+)"\s*,\s*"([^"]+)"/g
@@ -412,6 +424,8 @@ assert(js.includes('matchMedia("(pointer: coarse)")'),
     "arrasto desligado em ponteiro grosso (DEC-030)");
 assert(js.includes('setData("text/plain"'),
     "Firefox precisa de algum dado para iniciar o arrasto");
+assert(xml.includes('t-att-draggable="podeArrastar(pessoa)"'),
+    "draggable só quando a pessoa pode ser arrastada (não protegida, ponteiro fino)");
 console.log("✓ 12: drag nativo com desligamento em ponteiro grosso");
 
 // ── 12b: ação principal e abas (DEC-034/035) ───────────────────────────────
@@ -431,6 +445,7 @@ const setupBody = extractBody(js, "setup()");
 assert(setupBody.includes("editando: false"), "estado de edição começa desligado");
 assert(setupBody.includes("adicionar: []"), "estado de adicionar começa vazio");
 assert(setupBody.includes("remover: []"), "estado de remover começa vazio");
+assert(setupBody.includes("processandoWizard: false"), "estado de processamento começa falso");
 assert(
     new RegExp(`\\n    (?:async )?iniciarEdicao\\(`).test(js),
     "método iniciarEdicao existe"
@@ -462,6 +477,8 @@ assert(
 assert(scss.includes(".o_acessos_chip_perfil_removivel"), "estilo de chip removível");
 assert(scss.includes(".o_acessos_chip_remover"), "estilo do botão ×");
 assert(scss.includes(".o_acessos_adicionar_perfil"), "estilo do select de adicionar");
+assert(scss.includes(".o_acessos_painel_acoes_edicao"), "ações de edição usam nome sem typo");
+assert(!scss.includes(".o_acessos_painel_acoes_ediciao"), "nome antigo com typo removido");
 console.log("✓ 12c: edição inline de perfis com estado, métodos e estilos");
 
 // ── 13: todo helper chamado no template existe na INSTÂNCIA ──────────────

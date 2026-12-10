@@ -136,7 +136,7 @@ button.o_acessos_resumo_chip:hover {
 }
 
 .o_acessos_aba_ativa {
-    background: #fff;
+    background: var(--o-view-background-color, #fff);
     border-color: var(--o-gray-300, #dee2e6);
     color: var(--o-gray-900, #212529);
     font-weight: 500;
@@ -206,10 +206,10 @@ button.o_acessos_resumo_chip:hover {
 
 .o_acessos_aviso_outras_fontes {
     align-items: flex-start;
-    background: #fff8e6;
-    border: 1px solid #e6cf8f;
+    background: var(--o_acessos_ambar_bg);
+    border: 1px solid var(--o_acessos_ambar_borda);
     border-radius: 0.4rem;
-    color: #7a5b09;
+    color: var(--o_acessos_ambar);
     display: flex;
     gap: 0.4rem;
     padding: 0.6rem 0.8rem;
@@ -299,13 +299,25 @@ button.o_acessos_resumo_chip:hover {
 .o_acessos_pessoa_botao {
     align-items: center;
     background: transparent;
-    border: 0;
+    border: 1px solid transparent;
+    border-radius: 0.35rem;
     color: inherit;
     display: flex;
     gap: 0.45rem;
     padding: 0.3rem 0.4rem;
     text-align: left;
     width: 100%;
+
+    &:hover,
+    &:focus-visible {
+        background: var(--o-gray-100, #f8f9fa);
+        border-color: var(--o-gray-300, #dee2e6);
+    }
+
+    &:focus-visible {
+        outline: 0;
+        box-shadow: 0 0 0 2px var(--o-gray-300, #dee2e6);
+    }
 }
 
 .o_acessos_avatar {
@@ -415,7 +427,7 @@ button.o_acessos_resumo_chip:hover {
 }
 
 .o_acessos_card {
-    background: #fff;
+    background: var(--o-view-background-color, #fff);
     border: 1px solid var(--o-gray-300, #dee2e6);
     border-radius: 0.5rem;
     display: flex;
@@ -651,7 +663,7 @@ button.o_acessos_resumo_chip:hover {
     margin-left: auto;
 }
 
-.o_acessos_painel_acoes_ediciao {
+.o_acessos_painel_acoes_edicao {
     display: flex;
     gap: 0.4rem;
 }

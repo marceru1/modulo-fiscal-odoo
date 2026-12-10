@@ -74,7 +74,7 @@
                     </div>
 
                     <ul class="o_acessos_pessoas">
-                        <li t-foreach="pessoasVisiveis" t-as="pessoa"
+                        <li t-foreach="pessoasVisiveis || []" t-as="pessoa"
                             t-key="pessoa.id"
                             class="o_acessos_pessoa"
                             t-att-class="{
@@ -82,7 +82,7 @@
                                 'o_acessos_pessoa_arrastando': state.arrastandoId === pessoa.id,
                                 'o_acessos_pessoa_protegida': pessoa.protegida,
                             }"
-                            t-att-draggable="arrastoHabilitado"
+                            t-att-draggable="podeArrastar(pessoa)"
                             t-att-title="pessoa.protegida ? 'Conta protegida: abre a matriz, não recebe perfis pelo painel.' : 'Arraste para um card de perfil ou clique para ver os acessos.'"
                             t-on-dragstart="(ev) => this.onDragStart(ev, pessoa)"
                             t-on-dragend="() => this.onDragEnd()">
@@ -163,10 +163,10 @@
                                     <i class="fa fa-pencil-square-o me-1"
                                        aria-hidden="true"/>Editar perfis
                                 </button>
-                                <div t-else="" class="o_acessos_painel_acoes_ediciao">
+                                <div t-else="" class="o_acessos_painel_acoes_edicao">
                                     <button type="button"
                                             class="btn btn-primary"
-                                            t-att-disabled="!state.adicionar.length &amp;&amp; !state.remover.length"
+                                            t-att-disabled="!state.adicionar.length &amp;&amp; !state.remover.length || state.processandoWizard"
                                             t-on-click="() => this.salvarEdicao()">
                                         <i class="fa fa-check me-1"
                                            aria-hidden="true"/>Salvar
@@ -277,7 +277,7 @@
                         </label>
 
                         <div class="o_acessos_cards_grid">
-                            <article t-foreach="perfisVisiveis" t-as="perfil"
+                            <article t-foreach="perfisVisiveis || []" t-as="perfil"
                                      t-key="perfil.id"
                                      t-attf-class="{{ classeCard(perfil) }} {{ classeDropCard(perfil) }} {{ classeAlvo(perfil) }}"
                                      t-on-dragover="(ev) => this.onDragOver(ev, perfil)"
@@ -381,12 +381,14 @@
                                             <button t-if="integrante.desatualizado"
                                                     type="button"
                                                     class="btn btn-link btn-sm"
+                                                    t-att-disabled="state.processandoWizard"
                                                     title="Reaplica o perfil atualizando o retrato, com prévia"
                                                     t-on-click="() => this.abrirIntegrante(integrante, 'reaplicar')">
                                                 Reaplicar
                                             </button>
                                             <button type="button"
                                                     class="btn btn-link btn-sm o_acessos_retirar"
+                                                    t-att-disabled="state.processandoWizard"
                                                     title="Retira só o que a ferramenta aplicou; o que vem de outras fontes permanece."
                                                     aria-label="Retirar perfil"
                                                     t-on-click="() => this.abrirIntegrante(integrante, 'retirar')">

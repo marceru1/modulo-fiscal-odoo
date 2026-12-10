@@ -319,6 +319,7 @@ export class AcessosQuadro extends Component {
             editando: false,
             adicionar: [],
             remover: [],
+            processandoWizard: false,
         });
         onWillStart(() => this.recarregar());
     }
@@ -578,6 +579,7 @@ export class AcessosQuadro extends Component {
 
     // ── Prévia (único caminho de escrita: o wizard) ──────────────────────────
     async abrirPrevia(usuarioId, atribuirIds, retirarIds) {
+        this.state.processandoWizard = true;
         try {
             const acao = await this.orm.call(
                 "acessos.atribuir.perfil",
@@ -589,6 +591,8 @@ export class AcessosQuadro extends Component {
             });
         } catch (error) {
             this.mostrarToast(this.mensagemErro(error), "danger");
+        } finally {
+            this.state.processandoWizard = false;
         }
     }
 
