@@ -31,4 +31,6 @@ from . import acessos_historico
 from . import acessos_atribuir
 # Baseline "zerar" (ticket 11): estende o serviço e adiciona o wizard/guarda.
 from . import acessos_zerar
+# Quadro visual (fase 2): leitura do quadro + entrada do wizard de prévia.
+from . import acessos_quadro
 from . import acessos_menu

@@ -1,7 +1,7 @@
 ---
 id: 02
 title: Chips de origem do direito (perfil, grupo nativo, ACL sem grupo)
-status: ready-for-agent
+status: review
 blocked_by: [01]
 spec: .agents/specs/acessos-consulta-matriz.md
 size: S

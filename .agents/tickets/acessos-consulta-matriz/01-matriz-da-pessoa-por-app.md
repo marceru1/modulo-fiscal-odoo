@@ -1,7 +1,7 @@
 ---
 id: 01
 title: Matriz da pessoa por app com chips CRUD
-status: ready-for-agent
+status: review
 blocked_by: []
 spec: .agents/specs/acessos-consulta-matriz.md
 size: M

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Quadro visual de acessos (fase 2: acessos-quadro-visual).
+         Client action de página cheia: rail de pessoas, cards de perfis e o
+         painel "quem vê o quê". A árvore do menu Acessos já é filtrada para
+         a conta técnica por acessos_menu.py; groups= aqui é defesa em
+         profundidade (mesmo padrão dos demais menus). -->
+
+    <record id="action_acessos_quadro" model="ir.actions.client">
+        <field name="name">Quadro</field>
+        <field name="tag">meu_modulo_fiscal.acessos_quadro</field>
+    </record>
+
+    <menuitem id="menu_acessos_quadro"
+              name="Quadro"
+              sequence="5"
+              parent="menu_acessos_root"
+              action="action_acessos_quadro"
+              groups="base.group_system"/>
+</odoo>

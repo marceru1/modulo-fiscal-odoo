@@ -128,14 +128,18 @@ class TestAcessosConsulta(TransactionCase):
     def _regras(self, modelo):
         return self._servico().regras_do_modelo(modelo)
 
-    def _criar_regra(self, modelo_xmlid, nome, grupos=None, ativo=True):
-        return self.env['ir.rule'].create({
+    def _criar_regra(self, modelo_xmlid, nome, grupos=None, ativo=True,
+                     dominio="[('id', '!=', 0)]", permissoes=None):
+        valores = {
             'name': nome,
             'model_id': self.env.ref(modelo_xmlid).id,
-            'domain_force': "[('id', '!=', 0)]",
+            'domain_force': dominio,
             'groups': [(6, 0, [grupo.id for grupo in grupos or []])],
             'active': ativo,
-        })
+        }
+        for campo, ligado in (permissoes or {}).items():
+            valores[f'perm_{campo}'] = ligado
+        return self.env['ir.rule'].create(valores)
 
     def test_regra_global_do_modelo_fiscal(self):
         dados = self._regras('nfe.documento')
@@ -158,6 +162,220 @@ class TestAcessosConsulta(TransactionCase):
         regra = next(r for r in dados['de_grupo'] if r['name'] == 'Regra só do grupo')
         self.assertEqual(regra['grupo_ids'], [self.grupo_user.id])
         self.assertNotIn('Regra só do grupo', [r['name'] for r in dados['globais']])
+
+    # ── Escopo do registro (acessos-consulta-matriz, ticket 03) ─────────────
+    def _novo_usuario_matriz(self, login, grupos, empresas=None):
+        return self.env['res.users'].create({
+            'name': login,
+            'login': login,
+            'groups_id': [(6, 0, [grupo.id for grupo in grupos])],
+            'company_ids': [
+                (6, 0, [empresa.id for empresa in empresas or [self.env.company]])
+            ],
+        })
+
+    def _matriz(self, usuario):
+        return self._servico().matriz_usuario(usuario.id)
+
+    def _escopos(self, usuario, modelo):
+        matriz = self._matriz(usuario)
+        for app in matriz['apps']:
+            for linha in app['linhas']:
+                if linha['modelo'] == modelo:
+                    return linha['escopos']
+        self.fail('%s não está na matriz de %s' % (modelo, usuario.name))
+
+    def _escopo_da_operacao(self, escopos, operacao):
+        return next(
+            escopo for escopo in escopos if operacao in escopo['operacoes']
+        )
+
+    def test_classificador_conservador_por_dominio(self):
+        servico = self._servico()
+        casos = [
+            ('', 'todos'),
+            ('[]', 'todos'),
+            ("[(1,'=',1)]", 'todos'),
+            (""" [(1, '=', 1)] """, 'todos'),
+            ("[('user_id','=',user.id)]", 'proprios'),
+            ("[('create_uid','=',user.id)]", 'proprios'),
+            (
+                "['|', ('user_id','=',user.id), ('user_id','=',False)]",
+                'proprios_ou_sem_dono',
+            ),
+            ("[('company_id','in',company_ids)]", 'empresa'),
+            ("[('documento_id.company_id','in',company_ids)]", 'empresa'),
+            ("[('company_id','in',company_ids + [False])]", 'empresa'),
+            (
+                " ['|', ('company_id','parent_of', company_ids), "
+                "('company_id', '=', False)]",
+                'empresa',
+            ),
+            (
+                "['|', '|', ('partner_share', '=', False), "
+                "('company_id', 'parent_of', company_ids), "
+                "('company_id', '=', False)]",
+                'especifico',
+            ),
+            ("[('id','child_of',user.commercial_partner_id.id)]", 'especifico'),
+            (
+                "[('company_id','in',company_ids),('user_id','=',user.id)]",
+                'especifico',
+            ),
+            ("[('user_id','!=',user.id)]", 'especifico'),
+            ('isto não é um domínio', 'especifico'),
+        ]
+        for dominio, esperado in casos:
+            self.assertEqual(
+                servico._classe_dominio(dominio), esperado,
+                'domínio: %s' % dominio,
+            )
+
+    def test_escopo_empresa_nomeia_a_empresa(self):
+        usuario = self._novo_usuario_matriz(
+            'escopo_empresa', [self.grupo_user, self.env.ref('point_of_sale.group_pos_user')],
+        )
+        escopo = self._escopo_da_operacao(
+            self._escopos(usuario, 'pos.order'), 'read',
+        )
+
+        self.assertEqual(escopo['classe'], 'empresa')
+        self.assertIn(self.env.company.name, escopo['rotulo'])
+
+    def test_escopo_empresa_lista_as_duas_empresas(self):
+        empresa_b = self.env['res.company'].create({'name': 'Empresa B Matriz'})
+        usuario = self._novo_usuario_matriz(
+            'escopo_duas_empresas',
+            [self.grupo_user, self.env.ref('point_of_sale.group_pos_user')],
+            empresas=[self.env.company, empresa_b],
+        )
+        escopo = self._escopo_da_operacao(
+            self._escopos(usuario, 'pos.order'), 'read',
+        )
+
+        self.assertEqual(escopo['classe'], 'empresa')
+        self.assertIn(self.env.company.name, escopo['rotulo'])
+        self.assertIn(empresa_b.name, escopo['rotulo'])
+
+    def test_regra_de_grupo_proprios_e_sem_dono(self):
+        usuario = self._novo_usuario_matriz('escopo_proprios', [self.grupo_user])
+        self._criar_regra(
+            'meu_modulo_fiscal.model_br_ncm', 'Próprios (teste)',
+            grupos=[self.grupo_user],
+            dominio="['|', ('create_uid','=',user.id), ('create_uid','=',False)]",
+            permissoes={'read': True},
+        )
+        escopo = self._escopo_da_operacao(
+            self._escopos(usuario, 'br.ncm'), 'read',
+        )
+
+        self.assertEqual(escopo['classe'], 'proprios_ou_sem_dono')
+        self.assertEqual(escopo['rotulo'], 'Os próprios e os sem responsável')
+
+    def test_regra_de_grupo_todos_vence_as_demais(self):
+        usuario = self._novo_usuario_matriz('escopo_todos', [self.grupo_user])
+        self._criar_regra(
+            'meu_modulo_fiscal.model_br_ncm', 'Próprios (teste)',
+            grupos=[self.grupo_user],
+            dominio="[('create_uid','=',user.id)]",
+            permissoes={'read': True},
+        )
+        self._criar_regra(
+            'meu_modulo_fiscal.model_br_ncm', 'Todos (teste)',
+            grupos=[self.grupo_user], dominio="[(1,'=',1)]",
+            permissoes={'read': True},
+        )
+        escopo = self._escopo_da_operacao(
+            self._escopos(usuario, 'br.ncm'), 'read',
+        )
+
+        self.assertEqual(escopo['classe'], 'todos')
+        self.assertEqual(escopo['rotulo'], 'Todos os registros')
+
+    def test_escopo_mistura_de_classes_vira_especifico(self):
+        # nfe.documento tem company_id e create_uid (br.ncm não tem empresa).
+        usuario = self._novo_usuario_matriz('escopo_mistura', [self.grupo_user])
+        self._criar_regra(
+            'meu_modulo_fiscal.model_nfe_documento', 'Por empresa (teste)',
+            grupos=[self.grupo_user],
+            dominio="[('company_id','in',company_ids)]",
+            permissoes={'read': True},
+        )
+        self._criar_regra(
+            'meu_modulo_fiscal.model_nfe_documento', 'Próprios (teste)',
+            grupos=[self.grupo_user],
+            dominio="[('create_uid','=',user.id)]",
+            permissoes={'read': True},
+        )
+        escopo = self._escopo_da_operacao(
+            self._escopos(usuario, 'nfe.documento'), 'read',
+        )
+
+        self.assertEqual(escopo['classe'], 'especifico')
+        self.assertIn('Filtro específico', escopo['rotulo'])
+
+    def test_regra_inativa_e_de_outro_grupo_nao_alteram(self):
+        usuario = self._novo_usuario_matriz('escopo_inativa', [self.grupo_user])
+        grupo_manager = self.env.ref('point_of_sale.group_pos_manager')
+        self._criar_regra(
+            'meu_modulo_fiscal.model_br_ncm', 'Inativa (teste)',
+            grupos=[self.grupo_user], ativo=False,
+            dominio="[(1,'=',1)]", permissoes={'read': True},
+        )
+        self._criar_regra(
+            'meu_modulo_fiscal.model_br_ncm', 'De outro grupo (teste)',
+            grupos=[grupo_manager], dominio="[(1,'=',1)]",
+            permissoes={'read': True},
+        )
+        self._criar_regra(
+            'meu_modulo_fiscal.model_br_ncm', 'Próprios (teste)',
+            grupos=[self.grupo_user],
+            dominio="[('create_uid','=',user.id)]",
+            permissoes={'read': True},
+        )
+        escopo = self._escopo_da_operacao(
+            self._escopos(usuario, 'br.ncm'), 'read',
+        )
+
+        self.assertEqual(escopo['classe'], 'proprios')
+
+    def test_escopos_diferentes_ficam_em_linhas_separadas(self):
+        usuario = self._novo_usuario_matriz('escopo_separado', [self.grupo_user])
+        self._criar_regra(
+            'meu_modulo_fiscal.model_br_ncm', 'Próprios na leitura (teste)',
+            grupos=[self.grupo_user],
+            dominio="[('create_uid','=',user.id)]",
+            permissoes={
+                'read': True, 'write': False, 'create': False, 'unlink': False,
+            },
+        )
+        self._criar_regra(
+            'meu_modulo_fiscal.model_br_ncm', 'Todos na escrita (teste)',
+            grupos=[self.grupo_user], dominio="[(1,'=',1)]",
+            permissoes={
+                'read': False, 'write': True, 'create': True, 'unlink': True,
+            },
+        )
+        escopos = self._escopos(usuario, 'br.ncm')
+
+        self.assertEqual(len(escopos), 2)
+        leitura = self._escopo_da_operacao(escopos, 'read')
+        escrita = self._escopo_da_operacao(escopos, 'write')
+        self.assertEqual(leitura['classe'], 'proprios')
+        self.assertEqual(escrita['classe'], 'todos')
+        self.assertEqual(
+            set(escrita['operacoes']), {'create', 'write', 'unlink'},
+        )
+        self.assertTrue(self._matriz(usuario)['caveat'])
+
+    def test_res_partner_dominio_nao_reconhecido(self):
+        usuario = self._novo_usuario_matriz('escopo_partner', [self.grupo_user])
+        escopo = self._escopo_da_operacao(
+            self._escopos(usuario, 'res.partner'), 'read',
+        )
+
+        self.assertEqual(escopo['classe'], 'especifico')
+        self.assertIn('Filtro específico', escopo['rotulo'])
 
     def test_regra_inativa_aparece_marcada(self):
         self._criar_regra(

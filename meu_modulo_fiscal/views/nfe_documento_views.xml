@@ -28,6 +28,11 @@
                             class="btn-secondary"
                             invisible="not divergente"
                             confirm="Sincronizar produtos e quantidades com a transferência? O custo já capturado dos itens existentes é preservado e a nota volta para Rascunho."/>
+                    <!-- Observação futura (Marcelo, 09/12/2026): Atualizar cadastro
+                         também recaptura a forma de pagamento da transferência,
+                         sobrescrevendo eventual escolha diferente feita na nota.
+                         Sem prioridade no fluxo atual: transferências para uma
+                         única filial. Ao revisar o botão, preservar essa escolha. -->
                     <button name="nfe_atualizar_cadastro" type="object"
                             string="Atualizar cadastro"
                             class="btn-secondary"

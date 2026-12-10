@@ -1,7 +1,7 @@
 ---
 id: 03
 title: Escopo do registro por classe com caveat DEC-005
-status: ready-for-agent
+status: review
 blocked_by: [01]
 spec: .agents/specs/acessos-consulta-matriz.md
 size: M
