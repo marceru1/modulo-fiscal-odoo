@@ -123,7 +123,7 @@ class TestNfeEmissao(NfeTransferMixin, TransactionCase):
         self.assertEqual(emitente['endereco']['bairro'], 'Centro')
         self.assertEqual(emitente['endereco']['municipio'], 'Itacoatiara')
         self.assertEqual(emitente['endereco']['ibge_municipio'], '1302702')
-        self.assertEqual(emitente['endereco']['uf'], '13')
+        self.assertEqual(emitente['endereco']['uf'], 'AM')
         self.assertEqual(emitente['endereco']['cep'], '69100000')
         self.assertEqual(emitente['endereco']['pais'], 'Brasil')
         self.assertEqual(emitente['endereco']['pais_codigo'], '1058')
@@ -138,6 +138,77 @@ class TestNfeEmissao(NfeTransferMixin, TransactionCase):
         self.assertEqual(destinataria['ie'], '999888777')
         self.assertEqual(destinataria['endereco']['bairro'], 'Centro')
         self.assertEqual(destinataria['endereco']['ibge_municipio'], '1302702')
+        self.assertEqual(destinataria['endereco']['uf'], 'AM')
+
+    def test_json_codigo_produto_estavel_e_unidade_abreviada(self):
+        nota = self._nota_validada()
+        self.produto.default_code = 'REFERENCIA-NOVA'
+        item = nota.nfe_emitir()['params']['json']['itens'][0]
+        self.assertEqual(item['codigo_produto'], str(self.produto.id))
+        self.assertEqual(item['produto_id'], self.produto.id)
+        self.assertEqual(item['unidade'], 'UND')
+
+    def test_json_respeita_duzia_sem_converter_quantidade_ou_custo(self):
+        nota = self._nota_validada(uom=self.env.ref('uom.product_uom_dozen'), quantidade=2)
+        item = nota.nfe_emitir()['params']['json']['itens'][0]
+        self.assertEqual(item['unidade'], 'DZ')
+        self.assertEqual(item['quantidade'], 2)
+        self.assertEqual(item['custo_unitario'], 120)
+        self.assertEqual(item['total'], 240)
+
+    def test_unidade_personalizada_sem_mapeamento_bloqueia_validacao(self):
+        unidade = self.env.ref('uom.product_uom_unit').copy({
+            'name': 'Caixa especial', 'uom_type': 'bigger', 'factor_inv': 6,
+        })
+        nota = self._nfe_preparar_nota_valida(uom=unidade)
+        nota.nfe_validar()
+        self.assertEqual(nota.state, 'rascunho')
+        self.assertIn('unidade fiscal', nota.pendencias)
+
+    def test_sem_pagamento_da_transferencia_sai_com_codigo_90(self):
+        nota = self._nfe_preparar_nota_valida()
+        nota.picking_id.x_nfe_forma_pagamento = 'sem_pagamento'
+        nota.nfe_atualizar_cadastro()
+        nota.nfe_validar()
+        self.assertEqual(nota.state, 'validada')
+        self.assertEqual(nota.nfe_emitir()['params']['json']['pagamento'], {
+            'forma': '90', 'valor': 0.0,
+        })
+
+    def test_outros_nao_vira_sem_pagamento(self):
+        nota = self._nota_validada()
+        self.assertEqual(nota.nfe_emitir()['params']['json']['pagamento']['forma'], '2')
+
+    def test_sem_pagamento_com_valor_bloqueia_emissao(self):
+        nota = self._nota_validada()
+        nota.write({'forma_pagamento': 'sem_pagamento', 'valor_pagamento': 10})
+        with self.assertRaises(UserError):
+            nota.nfe_emitir()
+
+    def test_unidade_nao_depende_do_nome_traduzido_ou_renomeado(self):
+        kg = self.env.ref('uom.product_uom_kgm')
+        self.produto.write({'uom_id': kg.id, 'uom_po_id': kg.id})
+        nota = self._nota_validada(uom=kg)
+        nota.linha_ids.uom_id.with_context(lang='en_US').name = 'Quilogramas renomeados'
+        carga = nota.nfe_emitir()['params']['json']
+        self.assertEqual(carga['itens'][0]['unidade'], 'KG')
+
+    def test_frete_selecionado_preservado_nas_atualizacoes_e_no_json(self):
+        nota = self._nota_validada()
+        for codigo in ('0', '1', '2', '3', '4', '9'):
+            nota.modalidade_frete = codigo
+            nota.nfe_atualizar_cadastro()
+            nota.nfe_atualizar_da_transferencia()
+            nota.nfe_validar()
+            self.assertEqual(nota.nfe_emitir()['params']['json']['transporte']['modalidade_frete'], codigo)
+
+    def test_totais_com_custo_fracionario(self):
+        nota = self._nfe_preparar_nota_valida(quantidade=3)
+        nota.linha_ids.sudo().write({'custo_unitario': 3.33})
+        nota.nfe_validar()
+        carga = nota.nfe_emitir()['params']['json']
+        self.assertEqual(carga['itens'][0]['total'], 9.99)
+        self.assertEqual(carga['totais']['total_produtos'], sum(i['total'] for i in carga['itens']))
 
     def test_json_nao_tem_dados_tecnicos_do_emissor(self):
         nota = self._nota_validada()

@@ -42,6 +42,24 @@ UF_POR_SIGLA = {
     rotulo.split(' - ')[0].strip().upper(): codigo
     for codigo, rotulo in UF_IBGE_SELECTION
 }
+SIGLA_POR_UF = {codigo: sigla for sigla, codigo in UF_POR_SIGLA.items()}
+
+# IDs oficiais do Odoo 18: addons/uom/data/uom_data.xml.
+# O nome da unidade é traduzível; não deve determinar o código enviado.
+UNIDADES_FISCAIS = {
+    'uom.product_uom_unit': 'UND',
+    'uom.product_uom_dozen': 'DZ',
+    'uom.product_uom_kgm': 'KG',
+    'uom.product_uom_gram': 'G',
+    'uom.product_uom_ton': 'T',
+    'uom.product_uom_meter': 'M',
+    'uom.product_uom_cm': 'CM',
+    'uom.product_uom_millimeter': 'MM',
+    'uom.product_uom_km': 'KM',
+    'uom.uom_square_meter': 'M2',
+    'uom.product_uom_litre': 'L',
+    'uom.product_uom_cubic_meter': 'M3',
+}
 
 
 class NfeDocumento(models.Model):
@@ -380,6 +398,7 @@ class NfeDocumento(models.Model):
             'itens': [
                 {
                     'produto_id': linha.product_id.id,
+                    'codigo_produto': str(linha.product_id.id),
                     'descricao': linha.descricao,
                     'ncm': linha.ncm,
                     'cfop': linha.cfop,
@@ -387,7 +406,7 @@ class NfeDocumento(models.Model):
                     'icms_cst_csosn': linha.icms_cst_csosn,
                     'pis_cst': linha.pis_cst,
                     'cofins_cst': linha.cofins_cst,
-                    'unidade': linha.uom_id.name,
+                    'unidade': linha._nfe_unidade_fiscal(),
                     'quantidade': linha.quantidade,
                     'custo_unitario': linha.custo_unitario,
                     'total': linha.total_linha,
@@ -403,7 +422,7 @@ class NfeDocumento(models.Model):
                 'transportadora': self.transportadora,
             },
             'pagamento': {
-                'forma': self.forma_pagamento,
+                'forma': '90' if self.forma_pagamento == 'sem_pagamento' else self.forma_pagamento,
                 'valor': self.valor_pagamento,
             },
             'observacoes': self.informacoes_adicionais,
@@ -435,6 +454,7 @@ class NfeDocumento(models.Model):
             },
         }
         dados['endereco']['pais'] = 'Brasil'
+        dados['endereco']['uf'] = SIGLA_POR_UF.get(do_snapshot('uf'))
         dados['endereco']['pais_codigo'] = '1058'
         for campo in self.CAMPOS_JSON_IDENTIFICACAO:
             dados[campo] = do_snapshot(campo)
@@ -473,6 +493,8 @@ class NfeDocumento(models.Model):
             pendencias.append("Ambiente da NF-e ausente.")
         if not self.serie:
             pendencias.append("Série da NF-e ausente.")
+        if self.forma_pagamento == 'sem_pagamento' and self.valor_pagamento != 0:
+            pendencias.append("Sem pagamento exige valor do pagamento igual a zero.")
 
         # Origem corrigida depois da preparação: bloqueia validar/emitir até
         # a atualização explícita.
@@ -964,6 +986,14 @@ class NfeDocumentoLinha(models.Model):
             })
         return resultado
 
+    def _nfe_unidade_fiscal(self):
+        self.ensure_one()
+        # Environment.ref: https://www.odoo.com/documentation/18.0/developer/reference/backend/orm.html#odoo.api.Environment.ref
+        for xmlid, codigo in UNIDADES_FISCAIS.items():
+            if self.uom_id == self.env.ref(xmlid, raise_if_not_found=False):
+                return codigo
+        return False
+
     def _nfe_pendencias(self):
         """Pendências deste item, prefixadas pelo produto."""
         self.ensure_one()
@@ -975,6 +1005,8 @@ class NfeDocumentoLinha(models.Model):
             faltando.append("produto")
         if not self.uom_id:
             faltando.append("unidade")
+        elif not self._nfe_unidade_fiscal():
+            faltando.append("mapeamento da unidade fiscal (%s)" % self.uom_id.name)
         if not self.quantidade:
             faltando.append("quantidade realizada")
         if self.custo_unitario <= 0:
