@@ -51,6 +51,19 @@
                 restrita às empresas permitidas.</field>
             <field name="groups_ids" eval="[(6, 0, [ref('meu_modulo_fiscal.group_consulta_vendas')])]"/>
         </record>
+
+        <!-- sigilo-fornecedores (ticket 03): permissão de negócio da DEC-004,
+             concedida SÓ pelo painel. O perfil não é aplicado a ninguém no
+             install/upgrade; a CEO o aplica à própria conta. Não aponta para
+             o perfil antigo e não re-concede a exceção de Empresa. -->
+        <record id="perfil_fornecedores_sigilosos" model="acessos.perfil">
+            <field name="name">Fornecedores sigilosos</field>
+            <field name="descricao">Dá visão e manutenção dos fornecedores
+                restritos (contato, representantes, vínculos com produtos e
+                pedidos de compra). Contém apenas o grupo de exceção do
+                sigilo; não altera outros grupos.</field>
+            <field name="groups_ids" eval="[(6, 0, [ref('meu_modulo_fiscal.grupo_fornecedores_sigilosos')])]"/>
+        </record>
     </data>
 
     <!-- sigilo-fornecedores (ticket 02): aposentadoria explícita do perfil

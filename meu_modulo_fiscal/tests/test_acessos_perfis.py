@@ -18,6 +18,9 @@ SEED = {
     'perfil_operacao_estoque': ['stock.group_stock_user'],
     'perfil_gestao_estoque': ['stock.group_stock_manager'],
     'perfil_consulta_vendas': ['meu_modulo_fiscal.group_consulta_vendas'],
+    'perfil_fornecedores_sigilosos': [
+        'meu_modulo_fiscal.grupo_fornecedores_sigilosos',
+    ],
 }
 # sigilo-fornecedores (ticket 02): o perfil antigo saiu do seed; em base
 # atualizada o registro noupdate permanece e é arquivado pela função de dados.

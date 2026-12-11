@@ -7,7 +7,7 @@ antigo já foi arquivado no ticket 02.
 
 **Blocked by:** 02 — remoção do grupo antigo e arquivamento do perfil antigo.
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Desenho
 
