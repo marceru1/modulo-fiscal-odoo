@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- sigilo-fornecedores (ticket 04): a tabela de fornecedores do produto
+         (product.supplierinfo) é o coração da feature (DEC-001). O core dá
+         LEITURA do modelo a base.group_user (addons/product/security/
+         ir.model.access.csv:5), então ACL não resolve: a proteção é por
+         record rule.
+
+         Regras NON-GLOBAL. O domínio atravessa `partner_id.x_restrito_efetivo`
+         como join SQL; a regra do parceiro NÃO é reaplicada dentro do join —
+         é isso que permite ao funcionário ler/filtrar a linha sem ler o
+         contato. Nunca global: global é AND e mataria a exceção
+         (ir_rule.py:_compute_domain). -->
+    <record id="rule_fornecedor_supplierinfo_padrao" model="ir.rule">
+        <field name="name">Fornecedor restrito: supplierinfo bloqueio padrão</field>
+        <field name="model_id" ref="product.model_product_supplierinfo"/>
+        <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
+        <field name="domain_force">[('partner_id.x_restrito_efetivo', '=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="rule_fornecedor_supplierinfo_excecao" model="ir.rule">
+        <field name="name">Fornecedor restrito: supplierinfo exceção (permissão)</field>
+        <field name="model_id" ref="product.model_product_supplierinfo"/>
+        <field name="groups" eval="[(6, 0, [ref('meu_modulo_fiscal.grupo_fornecedores_sigilosos')])]"/>
+        <field name="domain_force">[('id', '!=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+</odoo>

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- sigilo-fornecedores (ticket 05): pedidos de compra e linhas de
+         fornecedor restrito fora do alcance dos funcionários.
+
+         Semântica do motor (odoo/addons/base/models/ir_rule.py:_compute_domain):
+         regras de grupo (NON-GLOBAL) são OR entre si e AND com as globais.
+         Por isso o bloqueio NUNCA pode ser global — global é AND e anularia a
+         exceção. O bloqueio fica em base.group_user; a exceção no grupo de
+         negócio. As regras multiempresa nativas continuam AND-globais.
+
+         O domínio atravessa `partner_id.x_restrito_efetivo` como join SQL; a
+         regra do parceiro não é reaplicada dentro do join — é isso que permite
+         esconder o pedido sem precisar ler o contato. Na linha, `partner_id` é
+         related armazenado (purchase_order_line.py:66). -->
+
+    <!-- ── Pedido de compra ─────────────────────────────────────────────── -->
+    <record id="rule_fornecedor_purchase_order_padrao" model="ir.rule">
+        <field name="name">Fornecedor restrito: pedidos (bloqueio interno)</field>
+        <field name="model_id" ref="purchase.model_purchase_order"/>
+        <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
+        <field name="domain_force">[('partner_id.x_restrito_efetivo', '=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="rule_fornecedor_purchase_order_excecao" model="ir.rule">
+        <field name="name">Fornecedor restrito: pedidos (exceção)</field>
+        <field name="model_id" ref="purchase.model_purchase_order"/>
+        <field name="groups" eval="[(6, 0, [ref('grupo_fornecedores_sigilosos')])]"/>
+        <field name="domain_force">[('id', '!=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <!-- ── Linha do pedido ──────────────────────────────────────────────── -->
+    <record id="rule_fornecedor_purchase_order_line_padrao" model="ir.rule">
+        <field name="name">Fornecedor restrito: linhas de pedido (bloqueio interno)</field>
+        <field name="model_id" ref="purchase.model_purchase_order_line"/>
+        <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
+        <field name="domain_force">[('partner_id.x_restrito_efetivo', '=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="rule_fornecedor_purchase_order_line_excecao" model="ir.rule">
+        <field name="name">Fornecedor restrito: linhas de pedido (exceção)</field>
+        <field name="model_id" ref="purchase.model_purchase_order_line"/>
+        <field name="groups" eval="[(6, 0, [ref('grupo_fornecedores_sigilosos')])]"/>
+        <field name="domain_force">[('id', '!=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <!-- ── Relatório/pivot de compras ─────────────────────────────────────
+         Superfície derivada que lê o fornecedor. A ACL do core dá leitura a
+         purchase.group_purchase_user (ir.model.access.csv:43) e esconder o
+         menu NÃO é prova de proteção (critério da spec). O modelo é uma view
+         SQL (_auto=False) com partner_id; as mesmas regras non-global valem. -->
+    <record id="rule_fornecedor_purchase_report_padrao" model="ir.rule">
+        <field name="name">Fornecedor restrito: relatório de compras (bloqueio)</field>
+        <field name="model_id" ref="purchase.model_purchase_report"/>
+        <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
+        <field name="domain_force">[('partner_id.x_restrito_efetivo', '=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="rule_fornecedor_purchase_report_excecao" model="ir.rule">
+        <field name="name">Fornecedor restrito: relatório de compras (exceção)</field>
+        <field name="model_id" ref="purchase.model_purchase_report"/>
+        <field name="groups" eval="[(6, 0, [ref('grupo_fornecedores_sigilosos')])]"/>
+        <field name="domain_force">[('id', '!=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <!-- ── Purchases & Bills (união pedido × fatura) ──────────────────────
+         View SQL (_auto=False) com partner_id e leitura para
+         purchase.group_purchase_user (ir.model.access.csv:41). Protege a
+         superfície derivada que ainda mostra o fornecedor do pedido. -->
+    <record id="rule_fornecedor_bill_union_padrao" model="ir.rule">
+        <field name="name">Fornecedor restrito: compras e faturas (bloqueio)</field>
+        <field name="model_id" ref="purchase.model_purchase_bill_union"/>
+        <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
+        <field name="domain_force">[('partner_id.x_restrito_efetivo', '=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="rule_fornecedor_bill_union_excecao" model="ir.rule">
+        <field name="name">Fornecedor restrito: compras e faturas (exceção)</field>
+        <field name="model_id" ref="purchase.model_purchase_bill_union"/>
+        <field name="groups" eval="[(6, 0, [ref('grupo_fornecedores_sigilosos')])]"/>
+        <field name="domain_force">[('id', '!=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+</odoo>

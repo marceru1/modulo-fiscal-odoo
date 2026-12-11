@@ -17,50 +17,56 @@
             Não concede operação de caixa.</field>
     </record>
 
-    <!-- acessos-contatos-padrao: INVERSÃO do modelo de contatos.
-         O antigo grupo "Contatos restritos" e a regra que só ele disparava
-         foram substituídos pelo bloqueio PADRÃO em base.group_user (abaixo).
-         DELETE explícito e nesta ordem: a RULE sai ANTES do grupo. Se o grupo
-         fosse apagado com a regra ainda viva, ela ficaria sem grupos — e
-         regra sem grupo é GLOBAL (AND), o que mataria a exceção. -->
-    <delete id="rule_contatos_restritos" model="ir.rule"/>
-    <delete id="grupo_contatos_restritos" model="res.groups"/>
-
-    <!-- Exceção: quem tem este grupo enxerga contatos de Empresa (inclui
-         fornecedores). Grupo nativo sem implied_ids e sem ACL própria —
-         distribuído apenas pelo perfil "Fornecedores" do painel. O install/
-         upgrade NÃO atribui o grupo a ninguém. -->
-    <record id="grupo_ver_fornecedores" model="res.groups">
-        <field name="name">Contatos: ver empresas (incl. fornecedores)</field>
+    <!-- sigilo-fornecedores (ticket 01): permissão de negócio da DEC-004.
+         Grupo oculto, sem implied_ids e sem ACL própria: só classifica/ver
+         fornecedor restrito. Nenhum usuário recebe este grupo no install/
+         upgrade; a concessão é pelo perfil "Fornecedores sigilosos" (ticket
+         03), via painel. O bloqueio/exceção por registro chegam no ticket 02. -->
+    <record id="grupo_fornecedores_sigilosos" model="res.groups">
+        <field name="name">Fornecedores sigilosos (ver e manter)</field>
         <field name="category_id" ref="base.module_category_hidden"/>
-        <field name="comment">Exceção ao bloqueio padrão de contatos: libera
-            ver e manter contatos do tipo Empresa, incluindo fornecedores.
-            Sem este grupo, o usuário interno só enxerga contatos Indivíduo.</field>
+        <field name="comment">Permissão de negócio para classificar contatos
+            como fornecedor restrito e enxergar os fornecedores restritos,
+            seus representantes e os pedidos/vínculos correspondentes.
+            Não é consequência de ser administrador nem do perfil antigo
+            "Fornecedores".</field>
     </record>
 
-    <!-- Bloqueador PADRÃO (NON-GLOBAL, grupos=[base.group_user]): todo
-         usuário interno nasce restrito a contatos Indivíduo. NÃO pode ser
-         global: regra global é AND com tudo e anularia a exceção. Regras de
-         grupo são OR entre si (ir_rule.py:_compute_domain), então a exceção
-         abaixo desbloqueia quando o usuário também tem o grupo. -->
-    <record id="rule_contatos_bloqueio_padrao" model="ir.rule">
-        <field name="name">Contatos: bloqueia Empresa por padrão (interno)</field>
+    <!-- sigilo-fornecedores (ticket 02): aposenta o bloqueio por is_company e
+         a exceção antiga. ORDEM: RULE antes do GRUPO. Se o grupo saísse com a
+         regra viva, `rule_group_rel` ficaria vazio (FK ON DELETE RESTRICT
+         bloqueia; se passasse, a regra órfã viraria GLOBAL = AND e mataria a
+         exceção). Os <delete> rodam no upgrade mesmo em bloco noupdate (o
+         loader só pula update); em base virgem só logam "missing XML ID". -->
+    <delete id="rule_contatos_restritos" model="ir.rule"/>
+    <delete id="grupo_contatos_restritos" model="res.groups"/>
+    <delete id="rule_contatos_bloqueio_padrao" model="ir.rule"/>
+    <delete id="rule_contatos_ver_fornecedores" model="ir.rule"/>
+    <delete id="grupo_ver_fornecedores" model="res.groups"/>
+
+    <!-- Bloqueador PADRÃO (NON-GLOBAL, grupos=[base.group_user]): esconde
+         contatos com marca efetiva de fornecedor restrito. NUNCA global:
+         regra global é AND com tudo e anularia a exceção. Regras de grupo
+         são OR entre si (ir_rule.py:_compute_domain), então a exceção
+         abaixo libera quando o usuário também tem o grupo. -->
+    <record id="rule_fornecedor_sigilo_padrao" model="ir.rule">
+        <field name="name">Fornecedor restrito: bloqueio padrão (interno)</field>
         <field name="model_id" ref="base.model_res_partner"/>
         <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
-        <field name="domain_force">[('is_company', '=', False)]</field>
+        <field name="domain_force">[('x_restrito_efetivo', '=', False)]</field>
         <field name="perm_read" eval="True"/>
         <field name="perm_write" eval="True"/>
         <field name="perm_create" eval="True"/>
         <field name="perm_unlink" eval="True"/>
     </record>
 
-    <!-- Exceção (NON-GLOBAL, grupos=[grupo_ver_fornecedores]): [('id','!=',False)]
-         casa todos os contatos; a OR com o bloqueador libera Indivíduo E
-         Empresa para quem tem o grupo. Sem o grupo, só o bloqueador vale. -->
-    <record id="rule_contatos_ver_fornecedores" model="ir.rule">
-        <field name="name">Contatos: exceção vê Empresa (fornecedores)</field>
+    <!-- Exceção (NON-GLOBAL, grupos=[grupo_fornecedores_sigilosos]):
+         [('id','!=',False)] casa todos; a OR com o bloqueador libera tudo
+         para quem tem o grupo. Sem o grupo, só o bloqueador vale. -->
+    <record id="rule_fornecedor_sigilo_excecao" model="ir.rule">
+        <field name="name">Fornecedor restrito: exceção (permissão)</field>
         <field name="model_id" ref="base.model_res_partner"/>
-        <field name="groups" eval="[(6, 0, [ref('grupo_ver_fornecedores')])]"/>
+        <field name="groups" eval="[(6, 0, [ref('grupo_fornecedores_sigilosos')])]"/>
         <field name="domain_force">[('id', '!=', False)]</field>
         <field name="perm_read" eval="True"/>
         <field name="perm_write" eval="True"/>

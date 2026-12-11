@@ -9,6 +9,11 @@
         'product',
         'point_of_sale',
         'stock',
+        # sigilo-fornecedores (ticket 05): pedidos de compra protegidos.
+        # Sem esta dependência o _inherit de purchase.order e os refs
+        # purchase.model_* quebram o load; em base sem Compras, o upgrade
+        # INSTALA o módulo (efeito lateral desejado da feature).
+        'purchase',
         # acessos_menus.xml mexe em menus-raiz nativos — cada módulo que
         # fornecia um xmlid tocado vira dependência (install -i em DB sem
         # Vendas crasheava em sale.sale_menu_root).
@@ -28,6 +33,11 @@
         # gestao-acessos-por-funcao: grupo próprio "Consulta de vendas"
         # (antes do ACL CSV, que o referencia).
         'security/acessos_grupos.xml',
+        # sigilo-fornecedores (ticket 04): regras da tabela de fornecedores
+        # do produto (o core dá leitura a base.group_user; ACL não resolve).
+        'security/sigilo_supplierinfo.xml',
+        # sigilo-fornecedores (ticket 05): regras de purchase.order e linhas.
+        'security/sigilo_purchase.xml',
         'security/ir.model.access.csv',
         # gestao-acessos-por-funcao: catálogo de modelos da consulta de acessos.
         'data/acessos_catalogo.xml',
@@ -52,6 +62,9 @@
         # Faturamento nativa do contato (grupo Credit Limits) e a lista de
         # movimentacoes que antes vivia na view do funcionario.
         'views/res_partner_prazo_views.xml',
+        # sigilo-fornecedores (ticket 01): marca "Fornecedor Restrito" na
+        # ficha/lista, visível só para o grupo de negócio.
+        'views/res_partner_sigilo_views.xml',
         # DESATIVADO 07/11 (pagamento a prazo: so Recebimento do PDV ou
         # fatura nativa do Odoo): wizard do botao "Registrar Pagamento" do
         # cadastro ficou dormente (import/ACL/action/testes comentados).
