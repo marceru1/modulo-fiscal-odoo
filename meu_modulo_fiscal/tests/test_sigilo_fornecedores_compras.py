@@ -129,6 +129,19 @@ class TestSigiloFornecedoresCompras(TransactionCase):
                 'partner_id': self.fornecedor_restrito.id,
             })
 
+    # ── Relatório/pivot de compras (superfície derivada) ────────────────────
+    def test_sem_sigilo_nao_ve_relatorio(self):
+        linhas = self.env['purchase.report'].with_user(self.sem_sigilo).search([
+            ('order_id', '=', self.pedido_restrito.id),
+        ])
+        self.assertFalse(linhas)
+
+    def test_com_sigilo_ve_relatorio(self):
+        linhas = self.env['purchase.report'].with_user(self.com_sigilo).search([
+            ('order_id', '=', self.pedido_restrito.id),
+        ])
+        self.assertTrue(linhas)
+
     # ── Regras non-global ────────────────────────────────────────────────────
     def test_regras_sao_de_grupo_e_nao_globais(self):
         pares = (
@@ -136,6 +149,8 @@ class TestSigiloFornecedoresCompras(TransactionCase):
             ('rule_fornecedor_purchase_order_excecao', self.grupo_sigilo),
             ('rule_fornecedor_purchase_order_line_padrao', self.grupo_user),
             ('rule_fornecedor_purchase_order_line_excecao', self.grupo_sigilo),
+            ('rule_fornecedor_purchase_report_padrao', self.grupo_user),
+            ('rule_fornecedor_purchase_report_excecao', self.grupo_sigilo),
         )
         for xmlid, grupo in pares:
             with self.subTest(regra=xmlid):

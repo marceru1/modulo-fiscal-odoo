@@ -59,4 +59,31 @@
         <field name="perm_create" eval="True"/>
         <field name="perm_unlink" eval="True"/>
     </record>
+
+    <!-- ── Relatório/pivot de compras ─────────────────────────────────────
+         Superfície derivada que lê o fornecedor. A ACL do core dá leitura a
+         purchase.group_purchase_user (ir.model.access.csv:43) e esconder o
+         menu NÃO é prova de proteção (critério da spec). O modelo é uma view
+         SQL (_auto=False) com partner_id; as mesmas regras non-global valem. -->
+    <record id="rule_fornecedor_purchase_report_padrao" model="ir.rule">
+        <field name="name">Fornecedor restrito: relatório de compras (bloqueio)</field>
+        <field name="model_id" ref="purchase.model_purchase_report"/>
+        <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
+        <field name="domain_force">[('partner_id.x_restrito_efetivo', '=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="rule_fornecedor_purchase_report_excecao" model="ir.rule">
+        <field name="name">Fornecedor restrito: relatório de compras (exceção)</field>
+        <field name="model_id" ref="purchase.model_purchase_report"/>
+        <field name="groups" eval="[(6, 0, [ref('grupo_fornecedores_sigilosos')])]"/>
+        <field name="domain_force">[('id', '!=', False)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
 </odoo>
