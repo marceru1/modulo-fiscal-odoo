@@ -1,6 +1,7 @@
 /**
  * Teste unitário (Node puro, sem Odoo) do contrato de assets da feature
- * pedido-na-notinha: a linha `PEDIDO:` do cupom térmico.
+ * pedido-na-notinha: a linha `PEDIDO:` do cupom térmico e do comprovante de
+ * pagamento parcial.
  *
  * O Odoo não roda localmente, então este teste valida o CONTRATO do template:
  *   - XML bem-formado (scanner de balanceamento de tags, sem dependência)
@@ -22,9 +23,17 @@ const assert = require("assert");
 
 const MODULE_ROOT = path.join(__dirname, "..");
 const XML_PATH = path.join(MODULE_ROOT, "static", "src", "xml", "order_receipt.xml");
+const COMPROVANTE_PATH = path.join(
+    MODULE_ROOT,
+    "static",
+    "src",
+    "xml",
+    "comprovante_parcial_receipt.xml"
+);
 const MANIFEST_PATH = path.join(MODULE_ROOT, "__manifest__.py");
 
 const xml = fs.readFileSync(XML_PATH, "utf8");
+const comprovante = fs.readFileSync(COMPROVANTE_PATH, "utf8");
 const manifest = fs.readFileSync(MANIFEST_PATH, "utf8");
 
 // ── XML bem-formado: scanner de balanceamento de tags ─────────────────────
@@ -139,6 +148,71 @@ function assertBalancedTags(source) {
         "order_receipt.xml deve estar em point_of_sale._assets_pos"
     );
     console.log("✓ 7: template registrado no manifest");
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// Comprovante de pagamento parcial (ticket 03): linha PEDIDO no bloco de
+// identificação, junto de FATURA/CLIENTE/DATA/OPERADOR/Nº PDV.
+// ══════════════════════════════════════════════════════════════════════════
+
+// ── 8: XML do comprovante bem-formado ────────────────────────────────────
+{
+    assert(comprovante.startsWith("<?xml version="), "comprovante deve começar com declaração XML");
+    assertBalancedTags(comprovante);
+    console.log("✓ 8: comprovante XML bem-formado");
+}
+
+// ── 9: a linha PEDIDO existe exatamente UMA vez ──────────────────────────
+{
+    const ocorrencias = comprovante.match(/PEDIDO/g) || [];
+    assert.strictEqual(
+        ocorrencias.length,
+        1,
+        `comprovante: PEDIDO deve aparecer uma única vez; achou ${ocorrencias.length}`
+    );
+    console.log("✓ 9: comprovante tem uma única linha PEDIDO");
+}
+
+// ── 10: o número vem do dict do comprovante, com fallback '—' ────────────
+{
+    const bloco = comprovante.match(/PEDIDO[\s\S]{0,240}/);
+    assert(bloco, "linha PEDIDO do comprovante não encontrada");
+    assert(
+        /<t t-esc="data\.comprovante\.pedido \|\| '—'"\s*\/>/.test(bloco[0]),
+        "o número deve sair de data.comprovante.pedido via t-esc, com fallback '—'"
+    );
+    assert(!/t-raw/.test(comprovante), "t-raw é XSS-unsafe, não usar");
+    console.log("✓ 10: comprovante usa data.comprovante.pedido (fallback '—')");
+}
+
+// ── 11: mesmo estilo das demais linhas e no bloco de identificação ───────
+{
+    const idxFatura = comprovante.indexOf("FATURA");
+    const idxPedido = comprovante.indexOf("PEDIDO");
+    const idxCliente = comprovante.indexOf("CLIENTE");
+    assert(idxFatura !== -1 && idxCliente !== -1, "âncoras FATURA/CLIENTE não encontradas");
+    assert(
+        idxPedido > idxFatura && idxPedido < idxCliente,
+        "PEDIDO deve ficar no bloco de identificação, logo após FATURA"
+    );
+    // A linha usa a mesma classe das demais (fechamento-linha) — o estilo CSS
+    // do comprovante não muda.
+    const linha = comprovante.slice(idxPedido - 200, idxPedido + 200);
+    assert(/class="fechamento-linha"/.test(linha), "a linha deve usar fechamento-linha");
+    console.log("✓ 11: PEDIDO no bloco de identificação, mesmo estilo");
+}
+
+// ── 12: manifest registra o template do comprovante ──────────────────────
+{
+    const start = manifest.indexOf("'point_of_sale._assets_pos'");
+    const end = manifest.indexOf("'web.assets_web'");
+    assert(start !== -1 && end > start, "não achou o bloco point_of_sale._assets_pos");
+    const block = manifest.slice(start, end);
+    assert(
+        block.includes("static/src/xml/comprovante_parcial_receipt.xml"),
+        "comprovante_parcial_receipt.xml deve estar em point_of_sale._assets_pos"
+    );
+    console.log("✓ 12: comprovante registrado no manifest");
 }
 
 console.log("\nTodos os testes passaram ✓");

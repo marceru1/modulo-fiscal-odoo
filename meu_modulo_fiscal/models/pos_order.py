@@ -1134,7 +1134,7 @@ class PosSession(models.Model):
         Returns:
             dict with success/message. Em caso de sucesso, inclui a chave
             ``comprovante`` (DEC-004) com os dados para impressao termica:
-            fatura, cliente, valor_pago, forma_pagamento, data_hora,
+            fatura, pedido, cliente, valor_pago, forma_pagamento, data_hora,
             numero_pdv e operador.
         """
         invoice = self.env['account.move'].browse(invoice_id)
@@ -1149,6 +1149,18 @@ class PosSession(models.Model):
             return resultado
 
         payment = resultado['payment']
+        # DEC-004 (pedido-na-notinha): o comprovante identifica o pedido que
+        # originou a fatura. A relacao e nativa do core: o pos.order aponta a
+        # fatura em account_move, e account.move.pos_order_ids e a One2many
+        # inversa gravada em _prepare_invoice_vals (pos_order_ids = self.ids).
+        # Fallback: invoice_origin (o core grava o nome do pedido na fatura).
+        # Sem vinculo nem origem: '—'. Leitura em empresa unica (rule do core
+        # e so multi-company), sem sudo e sem N+1: os dois acessos sao feitos
+        # uma unica vez por recebimento.
+        pedido = invoice.pos_order_ids[:1]
+        numero_pedido = (
+            (pedido.pos_reference or pedido.name) if pedido else False
+        ) or invoice.invoice_origin or '—'
         # DEC-004: dados do comprovante de pagamento p/ impressao termica.
         # Nao inclui saldo restante (fora do escopo da feature).
         return {
@@ -1156,6 +1168,7 @@ class PosSession(models.Model):
             'message': resultado['message'],
             'comprovante': {
                 'fatura': invoice.name,
+                'pedido': numero_pedido,
                 'cliente': invoice.partner_id.name or '',
                 'valor_pago': payment.amount,
                 'forma_pagamento': (

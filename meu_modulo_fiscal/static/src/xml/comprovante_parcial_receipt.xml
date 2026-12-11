@@ -7,8 +7,8 @@
 
         data = {
             empresa: { nome, cnpj, endereco_linha1, endereco_linha2 },
-            comprovante: { fatura, cliente, valor_pago, forma_pagamento,
-                           data_hora, numero_pdv, operador },
+            comprovante: { fatura, pedido, cliente, valor_pago,
+                           forma_pagamento, data_hora, numero_pdv, operador },
         }
         NÃO exibe saldo restante (fora do escopo da feature).
     -->
@@ -43,6 +43,13 @@
                 <div class="fechamento-linha">
                     <span>FATURA</span>
                     <span class="total-valor"><t t-esc="data.comprovante.fatura"/></span>
+                </div>
+                <!-- pedido-na-notinha (DEC-004): venda que originou a fatura
+                     (relação nativa invoice→pos.order; fallback na origem da
+                     fatura; '—' quando não há vínculo). -->
+                <div class="fechamento-linha">
+                    <span>PEDIDO</span>
+                    <span class="total-valor"><t t-esc="data.comprovante.pedido || '—'"/></span>
                 </div>
                 <div class="fechamento-linha">
                     <span>CLIENTE</span>
