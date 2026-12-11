@@ -6,7 +6,7 @@ um contato comum como fornecedor num pedido é recusada com instrução.
 
 **Blocked by:** 02 — regras de contato e grupo novo.
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Desenho
 

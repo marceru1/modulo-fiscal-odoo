@@ -9,6 +9,11 @@
         'product',
         'point_of_sale',
         'stock',
+        # sigilo-fornecedores (ticket 05): pedidos de compra protegidos.
+        # Sem esta dependência o _inherit de purchase.order e os refs
+        # purchase.model_* quebram o load; em base sem Compras, o upgrade
+        # INSTALA o módulo (efeito lateral desejado da feature).
+        'purchase',
         # acessos_menus.xml mexe em menus-raiz nativos — cada módulo que
         # fornecia um xmlid tocado vira dependência (install -i em DB sem
         # Vendas crasheava em sale.sale_menu_root).
@@ -31,6 +36,8 @@
         # sigilo-fornecedores (ticket 04): regras da tabela de fornecedores
         # do produto (o core dá leitura a base.group_user; ACL não resolve).
         'security/sigilo_supplierinfo.xml',
+        # sigilo-fornecedores (ticket 05): regras de purchase.order e linhas.
+        'security/sigilo_purchase.xml',
         'security/ir.model.access.csv',
         # gestao-acessos-por-funcao: catálogo de modelos da consulta de acessos.
         'data/acessos_catalogo.xml',

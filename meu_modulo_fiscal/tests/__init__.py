@@ -43,5 +43,7 @@ from . import test_acessos_quadro
 from . import test_sigilo_fornecedores_contato
 # Sigilo de fornecedores (ticket 04: vínculo produto × fornecedor).
 from . import test_sigilo_fornecedores_supplierinfo
+# Sigilo de fornecedores (ticket 05: pedidos de compra).
+from . import test_sigilo_fornecedores_compras
 # Sigilo de fornecedores (ticket 06: fornecedor nasce restrito).
 from . import test_sigilo_fornecedores_criacao
