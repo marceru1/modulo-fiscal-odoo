@@ -28,6 +28,9 @@
         # gestao-acessos-por-funcao: grupo próprio "Consulta de vendas"
         # (antes do ACL CSV, que o referencia).
         'security/acessos_grupos.xml',
+        # sigilo-fornecedores (ticket 04): regras da tabela de fornecedores
+        # do produto (o core dá leitura a base.group_user; ACL não resolve).
+        'security/sigilo_supplierinfo.xml',
         'security/ir.model.access.csv',
         # gestao-acessos-por-funcao: catálogo de modelos da consulta de acessos.
         'data/acessos_catalogo.xml',

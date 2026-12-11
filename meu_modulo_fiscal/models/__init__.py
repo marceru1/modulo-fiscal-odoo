@@ -2,6 +2,8 @@ from . import x_prazo_movimentacao
 from . import account_payment
 from . import account_move
 from . import res_partner
+# sigilo-fornecedores: vínculo produto × fornecedor restrito (ticket 04).
+from . import product_supplierinfo
 # sigilo-fornecedores: a fusão nativa não pode lavar a marca herdada.
 from . import base_partner_merge
 from . import pos_payment_method

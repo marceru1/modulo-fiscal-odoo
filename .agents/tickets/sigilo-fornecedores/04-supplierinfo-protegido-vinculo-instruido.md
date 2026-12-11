@@ -7,7 +7,7 @@ produto passa a ser recusado com instrução antes de classificar.
 
 **Blocked by:** 02 — regras de contato e grupo novo.
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Desenho
 
