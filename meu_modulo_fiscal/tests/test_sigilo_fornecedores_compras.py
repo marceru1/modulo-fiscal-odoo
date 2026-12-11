@@ -151,6 +151,8 @@ class TestSigiloFornecedoresCompras(TransactionCase):
             ('rule_fornecedor_purchase_order_line_excecao', self.grupo_sigilo),
             ('rule_fornecedor_purchase_report_padrao', self.grupo_user),
             ('rule_fornecedor_purchase_report_excecao', self.grupo_sigilo),
+            ('rule_fornecedor_bill_union_padrao', self.grupo_user),
+            ('rule_fornecedor_bill_union_excecao', self.grupo_sigilo),
         )
         for xmlid, grupo in pares:
             with self.subTest(regra=xmlid):
