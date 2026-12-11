@@ -44,6 +44,32 @@ class AcessosPerfil(models.Model):
              'ACLs sem grupo (valem para todos) nem modelos fora do catálogo.',
     )
 
+    @api.model
+    def arquivar_perfil_fornecedores_antigo(self):
+        """Aposenta o perfil "Fornecedores" do modelo por tipo Empresa.
+
+        Chamado por ``<function>`` no seed (fora do ``noupdate``) a cada
+        upgrade. O registro noupdate não pode ser atualizado por ``<record>``
+        (``_load_records`` pula update de noupdate); a função é o caminho
+        explícito. Arquivar preserva o histórico dos vínculos e NÃO revoga
+        grupos: o grupo antigo é removido no ``security/acessos_grupos.xml``.
+        Idempotente: se já está arquivado, não escreve.
+        """
+        perfil = self.env.ref(
+            'meu_modulo_fiscal.perfil_fornecedores',
+            raise_if_not_found=False,
+        )
+        if perfil and perfil.active:
+            perfil.write({
+                'active': False,
+                'descricao': (
+                    'Arquivado: substituído pelo perfil "Fornecedores '
+                    'sigilosos" (sigilo por marca explícita). Arquivar não '
+                    'revoga concessões já feitas; o grupo antigo foi '
+                    'removido na migração.'
+                ),
+            })
+
     @api.depends('groups_ids')
     def _compute_concessoes_previstas(self):
         servico = self.env['acessos.servico']

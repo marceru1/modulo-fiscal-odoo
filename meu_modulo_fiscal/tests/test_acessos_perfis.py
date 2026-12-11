@@ -18,8 +18,10 @@ SEED = {
     'perfil_operacao_estoque': ['stock.group_stock_user'],
     'perfil_gestao_estoque': ['stock.group_stock_manager'],
     'perfil_consulta_vendas': ['meu_modulo_fiscal.group_consulta_vendas'],
-    'perfil_fornecedores': ['meu_modulo_fiscal.grupo_ver_fornecedores'],
 }
+# sigilo-fornecedores (ticket 02): o perfil antigo saiu do seed; em base
+# atualizada o registro noupdate permanece e é arquivado pela função de dados.
+LEGADO_ARQUIVADO = 'meu_modulo_fiscal.perfil_fornecedores'
 
 
 class TestAcessosPerfis(TransactionCase):
@@ -139,8 +141,18 @@ class TestAcessosPerfis(TransactionCase):
             ('module', '=', 'meu_modulo_fiscal'),
             ('model', '=', 'acessos.perfil'),
         ])
-        self.assertEqual(len(registros), len(SEED))
+        legado = self.env.ref(LEGADO_ARQUIVADO, raise_if_not_found=False)
+        # Install virgem não cria o legado; base atualizada o mantém (noupdate).
+        self.assertEqual(len(registros), len(SEED) + (1 if legado else 0))
         self.assertTrue(all(registro.noupdate for registro in registros))
+
+    def test_perfil_antigo_arquivado_quando_existir(self):
+        legado = self.env.ref(LEGADO_ARQUIVADO, raise_if_not_found=False)
+        if not legado:
+            self.skipTest('install virgem: perfil legado não existe')
+        self.assertFalse(legado.active)
+        # O grupo antigo foi removido; a m2m caiu junto (cascade).
+        self.assertFalse(legado.groups_ids)
 
     def test_install_nao_atribui_perfis_nem_grupos(self):
         # O módulo não cria usuários e a seed não aplica perfis a ninguém.

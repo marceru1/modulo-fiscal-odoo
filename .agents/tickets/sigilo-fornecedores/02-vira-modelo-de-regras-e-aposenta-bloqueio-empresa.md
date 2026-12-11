@@ -8,7 +8,7 @@ campo e permissão).
 
 **Blocked by:** 01 — prefactor da marca e do grupo.
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Desenho
 

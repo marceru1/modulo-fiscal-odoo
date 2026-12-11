@@ -9,7 +9,7 @@ antes de virar o modelo de segurança no ticket 02.
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Desenho
 
