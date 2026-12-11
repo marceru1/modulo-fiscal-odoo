@@ -88,6 +88,30 @@ class TestRecebimento(TransactionCase):
         self.assertIsInstance(comp['operador'], str)
         self.assertEqual(comp['operador'], self.pos_session.user_id.name)
         self.assertEqual(comp['forma_pagamento'], payment_method_name)
+        # DEC-004 (pedido-na-notinha): o comprovante identifica o pedido de
+        # origem — sempre uma string ('—' quando não há vínculo nem origem).
+        self.assertIn('pedido', comp)
+        self.assertIsInstance(comp['pedido'], str)
+
+    def _criar_pedido_vinculado(self, name='teste/0294', pos_reference='Pedido 00087-067-0004'):
+        """Cria um pos.order ligado à fatura pela relação NATIVA do core.
+
+        O núcleo grava o vínculo invoice→pos.order quando a fatura nasce do
+        PDV (``_prepare_invoice_vals``: pos_order_ids = self.ids); aqui o
+        vínculo é montado pelo campo ``account_move`` do pos.order, que é a
+        ponta inversa da One2many ``account.move.pos_order_ids``.
+        """
+        return self.env['pos.order'].create({
+            'session_id': self.pos_session.id,
+            'partner_id': self.partner.id,
+            'name': name,
+            'pos_reference': pos_reference,
+            'amount_tax': 0.0,
+            'amount_total': 30.0,
+            'amount_paid': 30.0,
+            'amount_return': 0.0,
+            'account_move': self.invoice.id,
+        })
 
     # ── Caso 1: Pagamento parcial ──────────────────────────────────────────
     def test_pagamento_parcial(self):
@@ -327,3 +351,37 @@ class TestRecebimento(TransactionCase):
         recebimentos, _total, _por_metodo = self.pos_session._get_recebimentos()
 
         self.assertEqual(recebimentos[0]['data'], esperado)
+
+    # ── Caso 19: comprovante nomeia o pedido vinculado (DEC-004) ───────────
+    def test_comprovante_pedido_vinculado(self):
+        """Fatura com pos.order vinculado → pedido = pos_reference do pedido
+        (o número impresso na notinha), não o Order Ref interno."""
+        self._criar_pedido_vinculado(
+            name='teste/0294', pos_reference='Pedido 00087-067-0004'
+        )
+
+        result = self.pos_session.create_recebimento(self.invoice.id, 30.0)
+
+        self.assertTrue(result['success'])
+        self.assertEqual(
+            result['comprovante']['pedido'], 'Pedido 00087-067-0004',
+            msg="o comprovante deve mostrar o número do pedido que originou a fatura",
+        )
+
+    # ── Caso 20: sem pedido vinculado, cai na origem da fatura ────────────
+    def test_comprovante_pedido_fallback_origem(self):
+        """Sem invoice→pos.order, pedido = invoice.invoice_origin."""
+        self.invoice.write({'invoice_origin': 'teste/0294'})
+
+        result = self.pos_session.create_recebimento(self.invoice.id, 30.0)
+
+        self.assertTrue(result['success'])
+        self.assertEqual(result['comprovante']['pedido'], 'teste/0294')
+
+    # ── Caso 21: sem vínculo e sem origem → '—' ───────────────────────────
+    def test_comprovante_pedido_vazio(self):
+        """Sem vínculo nem origem, o comprovante imprime '—' (não quebra)."""
+        result = self.pos_session.create_recebimento(self.invoice.id, 30.0)
+
+        self.assertTrue(result['success'])
+        self.assertEqual(result['comprovante']['pedido'], '—')
