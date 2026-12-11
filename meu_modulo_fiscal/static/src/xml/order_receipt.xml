@@ -246,6 +246,17 @@
                     <span>Op.: <t t-esc="props.data.cashier"/></span>
                     <span>Vend.: <t t-esc="props.data.cashier"/></span>
                 </div>
+
+                <!-- pedido-na-notinha (DEC-003): número do pedido no rodapé
+                     COMPARTILHADO — as três variantes passam por aqui (NFC-e
+                     autorizada, contingência e recibo não fiscal). Fica fora
+                     dos branches `x_fiscal`/não fiscal: nenhum nó obrigatório
+                     da SEFAZ é tocado. O número já vem no payload de
+                     impressão do core (export_for_printing → name =
+                     pos_reference); nenhum backend muda para o cupom. -->
+                <div class="receipt-pedido" style="text-align: center; font-size: 10px; font-family: 'Inconsolata', monospace; margin-top: 2px;">
+                    PEDIDO: <t t-esc="props.data.name"/>
+                </div>
             </div>
 
         </xpath>
