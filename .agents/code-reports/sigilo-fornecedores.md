@@ -16,10 +16,12 @@ armazenado `recursive=True`). A permissão nova
 perfil "Fornecedores sigilosos", via painel; nada é auto-concedido no upgrade.
 
 Protegidos nesta entrega: contato (+ representantes/endereços em qualquer
-profundidade), tabela de fornecedores do produto (`product.supplierinfo`) e
-pedidos de compra + linhas (`purchase.order[.line]`). Fora do escopo por
-decisão do pre-grill: `stock.picking`, `account.move` de compra, anexos e
-mensagens.
+profundidade), tabela de fornecedores do produto (`product.supplierinfo`),
+pedidos de compra + linhas (`purchase.order[.line]`) e as superfícies
+derivadas do pedido que a ACL de compras expõe — `purchase.report`
+(pivot/relatórios) e `purchase.bill.union` (Compras e Faturas). Fora do
+escopo por decisão do pre-grill: `stock.picking`, `account.move` de compra,
+anexos e mensagens.
 
 ## Tickets e commits
 
@@ -29,7 +31,7 @@ mensagens.
 | 02 | Regras non-global por marca (bloqueio `base.group_user` + exceção do grupo); delete do modelo antigo na ordem rule→grupo; perfil antigo arquivado por função de dados; testes de contato/perfis reescritos | `3eb697c` |
 | 03 | Seed noupdate do perfil "Fornecedores sigilosos" com exatamente o grupo novo; concessão só pelo painel | `1c8183d` |
 | 04 | Regras non-global em `product.supplierinfo`; guarda "classificar antes, vincular depois"; rastro no chatter do contato | `abe50b6` |
-| 05 | Regras non-global em `purchase.order` e linhas; guarda de seleção com exceção para empresa própria; `depends += purchase` | `832f1bc` |
+| 05 | Regras non-global em `purchase.order`, linhas, `purchase.report` e `purchase.bill.union`; guarda de seleção com exceção para empresa própria; `depends += purchase` | `832f1bc`, `22dd94d`, `ca36e72` |
 | 06 | Fornecedor nasce restrito em qualquer entrada (`supplier_rank`/contexto `supplier`), com recusa instrutiva sem a permissão | `2e5ae3c` |
 | 07 | Script de inventário/migração idempotente, dry-run, lista aprovada, saída só com contagens | `d792224` |
 
@@ -45,7 +47,7 @@ mensagens.
 | `meu_modulo_fiscal/models/product_supplierinfo.py` | guarda de vínculo + auditoria no chatter |
 | `meu_modulo_fiscal/models/purchase_order.py` | guarda de seleção de fornecedor com exceção de empresa própria |
 | `meu_modulo_fiscal/security/sigilo_supplierinfo.xml` | 2 regras non-global |
-| `meu_modulo_fiscal/security/sigilo_purchase.xml` | 4 regras non-global (pedido + linha) |
+| `meu_modulo_fiscal/security/sigilo_purchase.xml` | 8 regras non-global (pedido, linha, relatório e Compras & Faturas) |
 | `meu_modulo_fiscal/views/res_partner_sigilo_views.xml` | checkbox na ficha e coluna opcional na lista, visíveis só ao grupo |
 | `meu_modulo_fiscal/scripts/migrar_sigilo_fornecedores.py` | inventário/migração |
 | `meu_modulo_fiscal/__manifest__.py` | `depends += purchase`; registra os 2 XMLs de regras e a view |
@@ -105,10 +107,10 @@ Contagem por classe (esperada no run da dev):
 | `TestSigiloFornecedorMarca` | 13 |
 | `TestSigiloCriacaoFornecedor` | 7 |
 | `TestSigiloFornecedorSupplierinfo` | 10 |
-| `TestSigiloFornecedoresCompras` | 8 |
+| `TestSigiloFornecedoresCompras` | 10 |
 
 Se a dev rodar as 4 classes do comando de 10/12 + as 4 novas, o esperado é
-**93** (13+11+22+9+13+7+10+8). Cada classe precisa do próprio prefixo
+**95** (13+11+22+9+13+7+10+10). Cada classe precisa do próprio prefixo
 `/meu_modulo_fiscal:` no `--test-tags` — sem isso a classe sai do run em
 silêncio e a contagem "verde" mente (lição de 10/12).
 
@@ -155,7 +157,9 @@ silêncio e a contagem "verde" mente (lição de 10/12).
   de compra, anexos e mensagens. Um picking/recebimento existente com contato
   preenchido ainda expõe o nome; PDFs/anexos/mensagens antigos podem conter o
   fornecedor. Tratar numa entrega seguinte ou na revisão de cópias da
-  migração.
+  migração. A regra em `purchase.bill.union` também esconde, por tabela, a
+  linha de fatura de fornecedor restrito nessa união — consistente com o
+  sigilo, mas o `account.move` isolado segue fora do escopo.
 - **Chatter/tracking:** a mudança de classificação gera `mail.message` no
   parceiro. O parceiro fica oculto, mas `mail.message` não está protegido
   nesta entrega (mesma lacuna acima).
@@ -175,7 +179,8 @@ silêncio e a contagem "verde" mente (lição de 10/12).
 
 ## Estado do repositório
 
-- 7 commits locais, **sem push e sem PR** (regra do coder).
+- 9 commits de implementação + este relatório, locais, **sem push e sem
+  PR** (regra do coder).
 - Suíte e `-u` não executados neste worktree (sem servidor). A validação
   possível aqui passou: `compileall` do módulo, `py_compile` dos arquivos
   novos e parse de todos os XML.
