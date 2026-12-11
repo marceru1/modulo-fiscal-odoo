@@ -8,7 +8,7 @@ aprovados, sem expor nomes, CNPJ ou a carteira em relatório compartilhado.
 **Blocked by:** 01, 02, 03, 04, 05, 06 — o modelo e as regras precisam estar
 no lugar para o modo apply.
 
-**Status:** ready-for-agent
+**Status:** done (ensaio de segunda atualização fica para a dev, ticket 08)
 
 ## Desenho
 

@@ -6,7 +6,7 @@ critérios de aceitação externos passam com o upgrade real.
 
 **Blocked by:** 01, 02, 03, 04, 05, 06, 07.
 
-**Status:** ready-for-agent — execução na dev, registrar resultado no relatório
+**Status:** blocked — executa na dev/cópia; registrar resultado no relatório
 
 ## Desenho
 
