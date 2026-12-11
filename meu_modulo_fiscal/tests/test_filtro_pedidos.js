@@ -29,17 +29,17 @@ const assert = require("assert");
 
 const MODULE_ROOT = path.join(__dirname, "..");
 const JS_PATH = path.join(MODULE_ROOT, "static", "src", "js", "filtro_pedidos.js");
-const LUXON_PATH = path.join(
-    MODULE_ROOT,
-    "..",
-    "..",
-    "addons",
-    "web",
-    "static",
-    "lib",
-    "luxon",
-    "luxon.js"
-);
+// O addons do Odoo pode não estar ao lado do módulo (worktrees do Orca ficam
+// em ~/orca/workspaces/my_addons/<slug>). Ordem: ODOO_ADDONS explícito →
+// layout da árvore principal (../../addons) → instalação padrão do Mac.
+const LUXON_REL = path.join("web", "static", "lib", "luxon", "luxon.js");
+const LUXON_CANDIDATOS = [
+    process.env.ODOO_ADDONS && path.join(process.env.ODOO_ADDONS, LUXON_REL),
+    path.join(MODULE_ROOT, "..", "..", "addons", LUXON_REL),
+    path.join(process.env.HOME || "", "Desktop", "odoo-18.0", "addons", LUXON_REL),
+].filter(Boolean);
+const LUXON_PATH = LUXON_CANDIDATOS.find((p) => fs.existsSync(p));
+assert(LUXON_PATH, `luxon.js não encontrado; tentei: ${LUXON_CANDIDATOS.join(", ")}`);
 
 const source = fs.readFileSync(JS_PATH, "utf8");
 
