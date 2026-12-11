@@ -52,6 +52,9 @@
         # Faturamento nativa do contato (grupo Credit Limits) e a lista de
         # movimentacoes que antes vivia na view do funcionario.
         'views/res_partner_prazo_views.xml',
+        # sigilo-fornecedores (ticket 01): marca "Fornecedor Restrito" na
+        # ficha/lista, visível só para o grupo de negócio.
+        'views/res_partner_sigilo_views.xml',
         # DESATIVADO 07/11 (pagamento a prazo: so Recebimento do PDV ou
         # fatura nativa do Odoo): wizard do botao "Registrar Pagamento" do
         # cadastro ficou dormente (import/ACL/action/testes comentados).

@@ -39,3 +39,5 @@ from . import test_acessos_reaplicacao
 from . import test_acessos_zerar
 # Quadro visual de acessos (fase 2: acessos-quadro-visual).
 from . import test_acessos_quadro
+# Sigilo de fornecedores (ticket 01: marca explícita e herança em cadeia).
+from . import test_sigilo_fornecedores_contato

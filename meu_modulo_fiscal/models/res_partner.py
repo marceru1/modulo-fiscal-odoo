@@ -1,4 +1,12 @@
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import AccessError
+
+# Grupo de negócio da DEC-004 (spec sigilo-fornecedores): criado em
+# security/acessos_grupos.xml, concedido só pelo perfil "Fornecedores
+# sigilosos" (ticket 03). Referenciado por XML ID, nunca por id fixo.
+GRUPO_FORNECEDORES_SIGILOSOS = (
+    'meu_modulo_fiscal.grupo_fornecedores_sigilosos'
+)
 
 
 def prazo_faturas_abertas_domain(partner_id):
@@ -18,6 +26,93 @@ def prazo_faturas_abertas_domain(partner_id):
 
 class ResPartner(models.Model):
     _inherit = 'res.partner'
+
+    # ── Sigilo de fornecedores (spec sigilo-fornecedores, ticket 01) ────────
+    # Marca EXPLÍCITA (DEC-002): empresa, indivíduo, etiqueta, compra ou rank
+    # não decidem sigilo. O nome e o vínculo de um fornecedor restrito só
+    # aparecem para quem tem o grupo de negócio.
+    x_fornecedor_restrito = fields.Boolean(
+        string='Fornecedor Restrito',
+        default=False,
+        index=True,
+        tracking=True,
+        help='Marca o contato como fornecedor sigiloso. Sem a permissão '
+             '"Fornecedores sigilosos", funcionários não enxergam o contato, '
+             'seus representantes, endereços, vínculos com produtos nem '
+             'pedidos de compra.',
+    )
+    # Marca EFETIVA (própria OU herdada de qualquer ancestral). Herda para
+    # representantes/endereços em qualquer profundidade, inclusive criados
+    # depois ou movidos para baixo da cadeia. É o campo que as record rules
+    # dos tickets 02/04/05 usam — a regra nunca olha só a marca própria.
+    # `recursive=True` é o padrão do core para compute em cadeia
+    # (product.category.complete_name).
+    x_restrito_efetivo = fields.Boolean(
+        string='Restrito (efetivo)',
+        compute='_compute_x_restrito_efetivo',
+        store=True,
+        recursive=True,
+        index=True,
+        help='Marca própria ou herdada de um ancestral. Somente leitura: '
+             'muda quando a classificação ou a posição na cadeia muda.',
+    )
+
+    @api.depends('x_fornecedor_restrito', 'parent_id.x_restrito_efetivo')
+    def _compute_x_restrito_efetivo(self):
+        for partner in self:
+            partner.x_restrito_efetivo = (
+                partner.x_fornecedor_restrito
+                or bool(
+                    partner.parent_id
+                    and partner.parent_id.x_restrito_efetivo
+                )
+            )
+
+    def _sigilo_pode_classificar(self):
+        """Quem pode mudar a classificação (DEC-003/DEC-004).
+
+        O superusuário e o carregamento do módulo (``env.su``) passam — são
+        acessos técnicos privilegiados. A permissão nova NÃO vem de
+        ``base.group_system`` nem do grupo antigo "Fornecedores".
+        """
+        return bool(
+            self.env.su
+            or self.env.user.has_group(GRUPO_FORNECEDORES_SIGILOSOS)
+        )
+
+    def _sigilo_exige_permissao(self):
+        if not self._sigilo_pode_classificar():
+            raise AccessError(_(
+                'Somente quem tem a permissão "Fornecedores sigilosos" pode '
+                'classificar contatos como fornecedor restrito.'
+            ))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('x_fornecedor_restrito'):
+                self._sigilo_exige_permissao()
+            # Criar sob cadeia restrita é criar um contato que nasce
+            # invisível para o usuário: mesma autorização da classificação.
+            parent_id = vals.get('parent_id')
+            if parent_id and not self._sigilo_pode_classificar():
+                parent = self.env['res.partner'].sudo().browse(parent_id)
+                if parent.x_restrito_efetivo:
+                    self._sigilo_exige_permissao()
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if 'x_fornecedor_restrito' in vals:
+            self._sigilo_exige_permissao()
+        if 'parent_id' in vals and not self._sigilo_pode_classificar():
+            # Mover um contato para baixo de um restrito o torna restrito;
+            # só quem classifica pode fazer isso.
+            parent = self.env['res.partner'].sudo().browse(
+                vals.get('parent_id') or []
+            )
+            if parent and parent.x_restrito_efetivo:
+                self._sigilo_exige_permissao()
+        return super().write(vals)
 
     # DEC-A/DEC-B da spec prazo-por-contato: a conta a prazo vive no contato.
     # O limite e o saldo são os campos nativos (credit_limit / credit) da aba

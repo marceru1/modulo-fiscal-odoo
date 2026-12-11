@@ -17,6 +17,21 @@
             Não concede operação de caixa.</field>
     </record>
 
+    <!-- sigilo-fornecedores (ticket 01): permissão de negócio da DEC-004.
+         Grupo oculto, sem implied_ids e sem ACL própria: só classifica/ver
+         fornecedor restrito. Nenhum usuário recebe este grupo no install/
+         upgrade; a concessão é pelo perfil "Fornecedores sigilosos" (ticket
+         03), via painel. O bloqueio/exceção por registro chegam no ticket 02. -->
+    <record id="grupo_fornecedores_sigilosos" model="res.groups">
+        <field name="name">Fornecedores sigilosos (ver e manter)</field>
+        <field name="category_id" ref="base.module_category_hidden"/>
+        <field name="comment">Permissão de negócio para classificar contatos
+            como fornecedor restrito e enxergar os fornecedores restritos,
+            seus representantes e os pedidos/vínculos correspondentes.
+            Não é consequência de ser administrador nem do perfil antigo
+            "Fornecedores".</field>
+    </record>
+
     <!-- acessos-contatos-padrao: INVERSÃO do modelo de contatos.
          O antigo grupo "Contatos restritos" e a regra que só ele disparava
          foram substituídos pelo bloqueio PADRÃO em base.group_user (abaixo).

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- sigilo-fornecedores (ticket 01): a marca só existe para quem tem a
+         permissão. O atributo groups remove o nó da view para os demais —
+         não é segurança (a guarda é no servidor), é não poluir a ficha. -->
+    <record id="view_partner_form_sigilo" model="ir.ui.view">
+        <field name="name">res.partner.form.sigilo.fornecedor</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <field name="category_id" position="after">
+                <field name="x_fornecedor_restrito"
+                       groups="meu_modulo_fiscal.grupo_fornecedores_sigilosos"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="view_partner_tree_sigilo" model="ir.ui.view">
+        <field name="name">res.partner.tree.sigilo.fornecedor</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_tree"/>
+        <field name="arch" type="xml">
+            <field name="email" position="after">
+                <field name="x_fornecedor_restrito" optional="hide"
+                       groups="meu_modulo_fiscal.grupo_fornecedores_sigilosos"/>
+            </field>
+        </field>
+    </record>
+</odoo>
