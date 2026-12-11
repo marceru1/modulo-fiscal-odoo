@@ -7,7 +7,7 @@ importação. Criar fornecedor sem a permissão é recusado com instrução.
 
 **Blocked by:** 02 — regras e grupo novo.
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Desenho
 

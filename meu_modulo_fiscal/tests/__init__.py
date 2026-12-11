@@ -41,3 +41,5 @@ from . import test_acessos_zerar
 from . import test_acessos_quadro
 # Sigilo de fornecedores (ticket 01: marca explícita e herança em cadeia).
 from . import test_sigilo_fornecedores_contato
+# Sigilo de fornecedores (ticket 06: fornecedor nasce restrito).
+from . import test_sigilo_fornecedores_criacao

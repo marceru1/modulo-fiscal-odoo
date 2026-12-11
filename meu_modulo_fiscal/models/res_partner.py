@@ -87,9 +87,32 @@ class ResPartner(models.Model):
                 'classificar contatos como fornecedor restrito.'
             ))
 
+    def _sigilo_criacao_eh_fornecedor(self, vals):
+        """Detecta criação de fornecedor ANTES do ``super().create``.
+
+        O ``create`` do ``account`` injeta ``supplier_rank = 1`` a partir do
+        contexto ``res_partner_search_mode='supplier'`` DENTRO do
+        ``super()`` (``addons/account/models/partner.py:817-828``). Como
+        este módulo carrega depois, nosso ``create`` roda primeiro e não vê
+        o rank ainda. Por isso: se a chave veio nos vals, ela manda; senão,
+        o contexto da ação (Novo fornecedor/quick-create) decide.
+        """
+        if 'supplier_rank' in vals:
+            return bool(vals.get('supplier_rank'))
+        return self.env.context.get('res_partner_search_mode') == 'supplier'
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
+            # DEC-003: o primeiro salvamento de um fornecedor já é restrito,
+            # em qualquer entrada (ação Novo fornecedor, quick-create pela
+            # aba Compras/pedido e importação). Sem a permissão, não cria:
+            # não existe janela em que o fornecedor nasça visível.
+            if self._sigilo_criacao_eh_fornecedor(vals):
+                if self._sigilo_pode_classificar():
+                    vals['x_fornecedor_restrito'] = True
+                else:
+                    self._sigilo_exige_permissao()
             if vals.get('x_fornecedor_restrito'):
                 self._sigilo_exige_permissao()
             # Criar sob cadeia restrita é criar um contato que nasce
