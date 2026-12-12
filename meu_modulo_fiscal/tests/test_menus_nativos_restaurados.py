@@ -11,6 +11,10 @@ Menus de módulos não instalados são ignorados — o módulo deixou de depende
 deles no mesmo pivot.
 """
 
+import ast
+import pathlib
+
+from odoo.modules.module import get_module_path
 from odoo.tests import TransactionCase
 
 # (menu xmlid, grupos nativos xmlids). Tupla vazia = nativo sem grupos.
@@ -104,4 +108,34 @@ class TestMenusNativosRestaurados(TransactionCase):
                 )
 
     def test_painel_de_acessos_removido(self):
-        self.assertFalse(self._ref('meu_modulo_fiscal.menu_acessos_root'))
+        """Prova ESTÁTICA (fonte do módulo), não ORM.
+
+        O `_process_end` só apaga os registros DEPOIS da suíte (o loader
+        encerra depois dos testes): um `env.ref` inline ainda veria o menu
+        vivo no banco pré-pivot. O que dá para provar agora é que o módulo
+        não declara mais o painel.
+        """
+        raiz = pathlib.Path(get_module_path('meu_modulo_fiscal'))
+        manifest = ast.literal_eval((raiz / '__manifest__.py').read_text())
+        self.assertFalse(
+            [caminho for caminho in manifest['data'] if 'acessos' in caminho],
+            'manifest não pode registrar arquivos de acessos',
+        )
+        for padrao in (
+            'models/acessos_*.py',
+            'views/acessos_*.xml',
+            'data/acessos_*.xml',
+            'static/src/*/acessos_*',
+        ):
+            self.assertFalse(list(raiz.glob(padrao)), padrao)
+        # Grep direto em data/ e views/: nenhum xmlid do painel.
+        fontes = list((raiz / 'data').glob('*.xml')) + list(
+            (raiz / 'views').glob('*.xml')
+        )
+        for arquivo in fontes:
+            self.assertNotIn(
+                'menu_acessos', arquivo.read_text(), arquivo.name
+            )
+        self.assertNotIn(
+            'test_acessos', (raiz / 'tests' / '__init__.py').read_text()
+        )
