@@ -9,6 +9,10 @@
             empresa: { nome, cnpj, endereco_linha1, endereco_linha2 },
             comprovante: { fatura, pedido, cliente, valor_pago,
                            forma_pagamento, data_hora, numero_pdv, operador },
+            ou, no recebimento em LOTE:
+            comprovante: { cliente, data_hora, numero_pdv, operador,
+                           forma_pagamento, valor_total,
+                           faturas: [{ fatura, pedido, valor_pago }...] },
         }
         NÃO exibe saldo restante (fora do escopo da feature).
     -->
