@@ -2,8 +2,9 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError
 
 # Grupo de negócio da DEC-004 (spec sigilo-fornecedores): criado em
-# security/acessos_grupos.xml, concedido só pelo perfil "Fornecedores
-# sigilosos" (ticket 03). Referenciado por XML ID, nunca por id fixo.
+# security/sigilo_partner.xml, concedido EXCLUSIVAMENTE por
+# scripts/conceder_sigilo_fornecedores.py (bash). Sem caminho de UI desde o
+# pivot 12/12. Referenciado por XML ID, nunca por id fixo.
 GRUPO_FORNECEDORES_SIGILOSOS = (
     'meu_modulo_fiscal.grupo_fornecedores_sigilosos'
 )

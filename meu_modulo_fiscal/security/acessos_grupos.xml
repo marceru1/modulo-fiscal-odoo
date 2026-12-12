@@ -6,71 +6,15 @@
          permissões do Odoo são aditivas e a escrita continua vindo apenas
          de quem já tem o grupo nativo do PDV (DEC-002/DEC-004).
 
-         Nenhum usuário recebe este grupo no install/upgrade: ele é a base
-         do perfil "Consulta de vendas" (ticket 06), aplicado explicitamente
-         pelo painel de perfis. -->
+         REMOVIDO NO PIVOT 12/12: o grupo, as ACLs e o menu de navegação
+         saem do módulo (a TELA de consulta de vendas fica, sob a raiz do
+         PDV). Este arquivo é apagado no ticket 03. O bloco sigilo que vivia
+         aqui foi movido, com os mesmos xmlids, para sigilo_partner.xml. -->
     <record id="group_consulta_vendas" model="res.groups">
         <field name="name">Consulta de vendas</field>
         <field name="category_id" ref="base.module_category_sales_point_of_sale"/>
         <field name="comment">Somente leitura das vendas do PDV e dos dados
             usados pela consulta de vendas, restrita às empresas permitidas.
             Não concede operação de caixa.</field>
-    </record>
-
-    <!-- sigilo-fornecedores (ticket 01): permissão de negócio da DEC-004.
-         Grupo oculto, sem implied_ids e sem ACL própria: só classifica/ver
-         fornecedor restrito. Nenhum usuário recebe este grupo no install/
-         upgrade; a concessão é pelo perfil "Fornecedores sigilosos" (ticket
-         03), via painel. O bloqueio/exceção por registro chegam no ticket 02. -->
-    <record id="grupo_fornecedores_sigilosos" model="res.groups">
-        <field name="name">Fornecedores sigilosos (ver e manter)</field>
-        <field name="category_id" ref="base.module_category_hidden"/>
-        <field name="comment">Permissão de negócio para classificar contatos
-            como fornecedor restrito e enxergar os fornecedores restritos,
-            seus representantes e os pedidos/vínculos correspondentes.
-            Não é consequência de ser administrador nem do perfil antigo
-            "Fornecedores".</field>
-    </record>
-
-    <!-- sigilo-fornecedores (ticket 02): aposenta o bloqueio por is_company e
-         a exceção antiga. ORDEM: RULE antes do GRUPO. Se o grupo saísse com a
-         regra viva, `rule_group_rel` ficaria vazio (FK ON DELETE RESTRICT
-         bloqueia; se passasse, a regra órfã viraria GLOBAL = AND e mataria a
-         exceção). Os <delete> rodam no upgrade mesmo em bloco noupdate (o
-         loader só pula update); em base virgem só logam "missing XML ID". -->
-    <delete id="rule_contatos_restritos" model="ir.rule"/>
-    <delete id="grupo_contatos_restritos" model="res.groups"/>
-    <delete id="rule_contatos_bloqueio_padrao" model="ir.rule"/>
-    <delete id="rule_contatos_ver_fornecedores" model="ir.rule"/>
-    <delete id="grupo_ver_fornecedores" model="res.groups"/>
-
-    <!-- Bloqueador PADRÃO (NON-GLOBAL, grupos=[base.group_user]): esconde
-         contatos com marca efetiva de fornecedor restrito. NUNCA global:
-         regra global é AND com tudo e anularia a exceção. Regras de grupo
-         são OR entre si (ir_rule.py:_compute_domain), então a exceção
-         abaixo libera quando o usuário também tem o grupo. -->
-    <record id="rule_fornecedor_sigilo_padrao" model="ir.rule">
-        <field name="name">Fornecedor restrito: bloqueio padrão (interno)</field>
-        <field name="model_id" ref="base.model_res_partner"/>
-        <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
-        <field name="domain_force">[('x_restrito_efetivo', '=', False)]</field>
-        <field name="perm_read" eval="True"/>
-        <field name="perm_write" eval="True"/>
-        <field name="perm_create" eval="True"/>
-        <field name="perm_unlink" eval="True"/>
-    </record>
-
-    <!-- Exceção (NON-GLOBAL, grupos=[grupo_fornecedores_sigilosos]):
-         [('id','!=',False)] casa todos; a OR com o bloqueador libera tudo
-         para quem tem o grupo. Sem o grupo, só o bloqueador vale. -->
-    <record id="rule_fornecedor_sigilo_excecao" model="ir.rule">
-        <field name="name">Fornecedor restrito: exceção (permissão)</field>
-        <field name="model_id" ref="base.model_res_partner"/>
-        <field name="groups" eval="[(6, 0, [ref('grupo_fornecedores_sigilosos')])]"/>
-        <field name="domain_force">[('id', '!=', False)]</field>
-        <field name="perm_read" eval="True"/>
-        <field name="perm_write" eval="True"/>
-        <field name="perm_create" eval="True"/>
-        <field name="perm_unlink" eval="True"/>
     </record>
 </odoo>

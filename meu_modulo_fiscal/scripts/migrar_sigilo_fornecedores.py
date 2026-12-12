@@ -24,9 +24,9 @@ Regras:
 - O inventário do grupo antigo só existe ANTES do `-u` que o remove. Ordem:
   (1) dry-run na cópia antes do upgrade; (2) `-u meu_modulo_fiscal`;
   (3) dry-run de novo; (4) apply com a lista aprovada.
-- O script NÃO concede o grupo novo a ninguém. A concessão inicial é o perfil
-  "Fornecedores sigilosos" aplicado pelo painel (a conta precisa estar no
-  parâmetro `meu_modulo_fiscal.acessos_contas_tecnicas`).
+- O script NÃO concede o grupo novo a ninguém. A concessão é EXCLUSIVA pelo
+  script scripts/conceder_sigilo_fornecedores.py (bash). Não há caminho de UI
+  desde o pivot de 12/12 (a gestão de acessos saiu do módulo).
 """
 import os
 
@@ -39,8 +39,6 @@ GRUPO_NOVO = MODULO + '.grupo_fornecedores_sigilosos'
 GRUPO_ANTIGO = MODULO + '.grupo_ver_fornecedores'
 REGRA_ANTIGA_PADRAO = MODULO + '.rule_contatos_bloqueio_padrao'
 REGRA_ANTIGA_EXCECAO = MODULO + '.rule_contatos_ver_fornecedores'
-PERFIL_ANTIGO = MODULO + '.perfil_fornecedores'
-PERFIL_NOVO = MODULO + '.perfil_fornecedores_sigilosos'
 
 PARTNER = env['res.partner']
 TEM_MARCA = 'x_fornecedor_restrito' in PARTNER._fields
@@ -164,19 +162,11 @@ def verificar():
         else:
             print(f'  {rotulo}: ausente (ok)')
 
-    perfil_antigo = env.ref(PERFIL_ANTIGO, raise_if_not_found=False)
-    if perfil_antigo:
-        if perfil_antigo.active:
-            problemas.append('perfil antigo "Fornecedores" ainda está ativo')
-        else:
-            print('  perfil antigo: arquivado (ok)')
-    else:
-        print('  perfil antigo: ausente (ok)')
-
+    # Perfis NÃO são checados de propósito: o modelo acessos.perfil saiu no
+    # pivot 12/12. `env.ref` sobre um xmlid órfão cujo modelo já não existe
+    # levanta KeyError mesmo com raise_if_not_found=False.
     if not env.ref(GRUPO_NOVO, raise_if_not_found=False):
         problemas.append('grupo novo ausente — módulo não atualizado?')
-    if not env.ref(PERFIL_NOVO, raise_if_not_found=False):
-        problemas.append('perfil novo ausente — ticket 03 não aplicado?')
 
     if TEM_MARCA:
         print('  contatos restritos no banco............:', contar_parceiros(

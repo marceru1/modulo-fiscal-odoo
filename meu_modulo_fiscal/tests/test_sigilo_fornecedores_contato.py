@@ -169,3 +169,163 @@ class TestSigiloFornecedorMarca(TransactionCase):
         )
         self.assertTrue(destino.exists())
         self.assertTrue(destino.x_restrito_efetivo)
+
+
+class TestSigiloVisibilidadeContato(TransactionCase):
+    """Visibilidade de ``res.partner`` restrito (record rules do sigilo).
+
+    Migrado de ``test_acessos_contatos_restritos.py`` no pivot 12/12: a
+    gestão de acessos saiu, mas o triângulo bloqueio/exceção/cadeia é da
+    feature sigilo e continua coberto aqui.
+
+    Semântica do motor (``ir_rule.py:_compute_domain``): regras de grupo são
+    OR entre si e AND com as globais. O bloqueio é NON-GLOBAL em
+    ``base.group_user``; a exceção é NON-GLOBAL no grupo de sigilo.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.grupo_user = cls.env.ref('base.group_user')
+        cls.grupo_system = cls.env.ref('base.group_system')
+        cls.grupo_sigilo = cls.env.ref(GRUPO_SIGILO)
+
+        # Contatos comuns (não sigilosos): continuam visíveis.
+        cls.empresa_livre = cls.env['res.partner'].create({
+            'name': 'Cliente PJ Comum Teste',
+            'is_company': True,
+        })
+        cls.individuo = cls.env['res.partner'].create({
+            'name': 'Cliente Indivíduo Teste',
+            'is_company': False,
+        })
+        # Restritos pela marca própria (criados como superusuário).
+        cls.restrito_empresa = cls.env['res.partner'].create({
+            'name': 'Fornecedor Sigiloso Empresa Teste',
+            'is_company': True,
+            'x_fornecedor_restrito': True,
+        })
+        cls.restrito_individuo = cls.env['res.partner'].create({
+            'name': 'Fornecedor Sigiloso Indivíduo Teste',
+            'is_company': False,
+            'x_fornecedor_restrito': True,
+        })
+        # Representante e endereço: restritos SÓ pela cadeia.
+        cls.representante = cls.env['res.partner'].create({
+            'name': 'Representante Sigiloso Teste',
+            'is_company': False,
+            'parent_id': cls.restrito_empresa.id,
+        })
+        cls.endereco = cls.env['res.partner'].create({
+            'name': 'Endereço Sigiloso Teste',
+            'is_company': False,
+            'parent_id': cls.representante.id,
+        })
+        cls.todos = (
+            cls.empresa_livre | cls.individuo | cls.restrito_empresa
+            | cls.restrito_individuo | cls.representante | cls.endereco
+        )
+
+        def novo_usuario(login, grupos):
+            return cls.env['res.users'].create({
+                'name': login,
+                'login': login,
+                'groups_id': [(6, 0, [grupo.id for grupo in grupos])],
+                'company_id': cls.env.company.id,
+                'company_ids': [(6, 0, [cls.env.company.id])],
+            })
+
+        cls.sem_permissao = novo_usuario(
+            'sigilo_vis_sem_permissao', [cls.grupo_user]
+        )
+        cls.com_permissao = novo_usuario(
+            'sigilo_vis_com_permissao', [cls.grupo_user, cls.grupo_sigilo]
+        )
+        # Admin funcional SEM a permissão: também bloqueado.
+        cls.admin_sem_permissao = novo_usuario(
+            'sigilo_vis_admin_sem_permissao',
+            [cls.grupo_system, cls.grupo_user],
+        )
+
+    def _buscar(self, usuario):
+        return self.env['res.partner'].with_user(usuario).search([
+            ('id', 'in', self.todos.ids),
+        ])
+
+    # ── Bloqueio padrão (sem a permissão) ───────────────────────────────────
+    def test_sem_permissao_ve_contatos_comuns(self):
+        visiveis = self._buscar(self.sem_permissao)
+        self.assertIn(self.empresa_livre, visiveis)
+        self.assertIn(self.individuo, visiveis)
+
+    def test_sem_permissao_nao_ve_restritos(self):
+        visiveis = self._buscar(self.sem_permissao)
+        self.assertNotIn(self.restrito_empresa, visiveis)
+        self.assertNotIn(self.restrito_individuo, visiveis)
+
+    def test_sem_permissao_nao_ve_cadeia_restrita(self):
+        visiveis = self._buscar(self.sem_permissao)
+        self.assertNotIn(self.representante, visiveis)
+        self.assertNotIn(self.endereco, visiveis)
+
+    # ── Exceção ──────────────────────────────────────────────────────────────
+    def test_com_permissao_ve_tudo(self):
+        visiveis = self._buscar(self.com_permissao)
+        for parceiro in self.todos:
+            with self.subTest(parceiro=parceiro.name):
+                self.assertIn(parceiro, visiveis)
+
+    # ── O default vale para todo interno (inclusive admin sem permissão) ─────
+    def test_admin_sem_permissao_nao_ve_restrito(self):
+        visiveis = self._buscar(self.admin_sem_permissao)
+        self.assertIn(self.empresa_livre, visiveis)
+        self.assertNotIn(self.restrito_empresa, visiveis)
+
+    # ── Escrita e criação também são recusadas no servidor ───────────────────
+    def test_sem_permissao_nao_escreve_restrito(self):
+        with self.assertRaises(AccessError):
+            self.restrito_empresa.with_user(self.sem_permissao).write({
+                'name': 'Tentativa de alteração',
+            })
+
+    def test_sem_permissao_nao_cria_restrito(self):
+        with self.assertRaises(AccessError):
+            self.env['res.partner'].with_user(self.sem_permissao).create({
+                'name': 'Fornecedor Proibido',
+                'x_fornecedor_restrito': True,
+            })
+
+    # ── Regras: non-global e o campo certo ───────────────────────────────────
+    def test_bloqueio_e_de_grupo_e_nao_global(self):
+        regra = self.env.ref(
+            'meu_modulo_fiscal.rule_fornecedor_sigilo_padrao'
+        )
+        # Tem grupo = não global; global (AND) mataria a exceção.
+        self.assertEqual(regra.groups, self.grupo_user)
+        self.assertIn('x_restrito_efetivo', regra.domain_force)
+        self.assertIn('False', regra.domain_force)
+
+    def test_excecao_e_de_grupo_e_nao_global(self):
+        regra = self.env.ref(
+            'meu_modulo_fiscal.rule_fornecedor_sigilo_excecao'
+        )
+        self.assertEqual(regra.groups, self.grupo_sigilo)
+        self.assertIn('id', regra.domain_force)
+
+    def test_modelo_antigo_removido(self):
+        for xmlid in (
+            'rule_contatos_bloqueio_padrao',
+            'rule_contatos_ver_fornecedores',
+            'grupo_ver_fornecedores',
+        ):
+            with self.subTest(xmlid=xmlid):
+                self.assertFalse(
+                    self.env.ref(
+                        'meu_modulo_fiscal.' + xmlid,
+                        raise_if_not_found=False,
+                    ),
+                    '%s não deveria existir no modelo novo' % xmlid,
+                )
+
+    def test_grupo_permissao_sem_heranca(self):
+        self.assertFalse(self.grupo_sigilo.implied_ids)

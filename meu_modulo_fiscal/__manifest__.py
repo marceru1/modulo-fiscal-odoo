@@ -31,8 +31,13 @@
         # nfe-modelo-55: record rules da NF-e por empresa (sem grupos próprios).
         'security/nfe_security.xml',
         # gestao-acessos-por-funcao: grupo próprio "Consulta de vendas"
-        # (antes do ACL CSV, que o referencia).
+        # (antes do ACL CSV, que o referencia). O bloco sigilo foi movido
+        # para sigilo_partner.xml (pivot 12/12); este arquivo sai no ticket 03.
         'security/acessos_grupos.xml',
+        # sigilo-fornecedores (pivot 12/12): grupo de negócio + regras
+        # non-global de res.partner. Carregado ANTES dos arquivos abaixo,
+        # que fazem ref ao grupo.
+        'security/sigilo_partner.xml',
         # sigilo-fornecedores (ticket 04): regras da tabela de fornecedores
         # do produto (o core dá leitura a base.group_user; ACL não resolve).
         'security/sigilo_supplierinfo.xml',
