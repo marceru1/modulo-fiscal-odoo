@@ -66,6 +66,27 @@ print('=' * 78)
 print('MODO:', 'APPLY (vai gravar)' if APPLY else 'DRY-RUN (não grava nada)')
 print('=' * 78)
 
+# ── 0) PRÉ-CONDIÇÃO (antes de qualquer escrita): nenhuma regra pode apontar
+#       para o grupo. Remover esse vínculo em silêncio tornaria a regra
+#       GLOBAL (= AND com tudo), que é exatamente o pitfall do sigilo. ─────
+CR.execute("""
+    SELECT res_id FROM ir_model_data
+    WHERE module = %s AND name = %s
+""", (GRUPO_MODULO, GRUPO_NOME))
+linha = CR.fetchone()
+gid = linha[0] if linha else None
+if gid and 'rule_group_rel' in EXISTENTES:
+    regras = contar(
+        'SELECT count(*) FROM rule_group_rel WHERE group_id = %s', (gid,)
+    )
+    if regras:
+        raise SystemExit(
+            'ABORTADO: %d regra(s) apontam para o grupo %s. O vínculo não '
+            'pode ser removido em silêncio (a regra viraria GLOBAL). Nada '
+            'foi apagado; trate manualmente antes do -u.'
+            % (regras, GRUPO_NOME)
+        )
+
 # ── 1) Tabelas dos modelos acessos.* (rel primeiro: FK para as bases) ──────
 tabelas = sorted(
     (t for t in EXISTENTES if t.startswith('acessos_')),
@@ -85,27 +106,9 @@ apagar('ir.model', "model LIKE 'acessos.%'")
 
 # ── 4) Grupo group_consulta_vendas: liberar o RESTRICT antes do -u ────────
 print('\n4) GRUPO %s' % GRUPO_NOME)
-CR.execute("""
-    SELECT res_id FROM ir_model_data
-    WHERE module = %s AND name = %s
-""", (GRUPO_MODULO, GRUPO_NOME))
-linha = CR.fetchone()
-gid = linha[0] if linha else None
-
 if not gid:
     print('  grupo ausente (já removido) — nada a fazer')
 else:
-    regras = contar(
-        'SELECT count(*) FROM rule_group_rel WHERE group_id = %s', (gid,)
-    ) if 'rule_group_rel' in EXISTENTES else 0
-    if regras:
-        # REGRA GLOBAL É AND E MATARIA A EXCEÇÃO: nunca remover o vínculo em
-        # silêncio. Aborte e trate manualmente antes do -u.
-        raise SystemExit(
-            'ABORTADO: %d regra(s) apontam para o grupo %s. O vínculo não '
-            'pode ser removido em silêncio (a regra viraria GLOBAL). Nada '
-            'foi apagado.' % (regras, GRUPO_NOME)
-        )
     apagar('ir_model_access', 'group_id = %s', (gid,))
     apagar('res_groups_users_rel', 'gid = %s', (gid,))
     # implied nos DOIS sentidos (gid/hid).
