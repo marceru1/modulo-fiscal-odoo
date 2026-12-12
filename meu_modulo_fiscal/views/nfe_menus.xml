@@ -3,31 +3,31 @@
     <!--
         Menu Faturamento → NF-e (tickets 02 e 06).
 
-        ACESSO (acessos-menus-fornecedores): o menu pai "Faturamento" é do
-        módulo account (account.menu_finance) e o acesso agora é governado
-        por views/acessos_menus.xml (replace → só base.group_system). O append
-        de base.group_user que existia aqui foi REMOVIDO: uma fonte só
-        governa a visibilidade. NF-e é BACKOFFICE-ONLY — o submenu inteiro
-        também exige group_system. (Em _visible_menu_ids o menu com action é
-        filtrado pelo PRÓPRIO grupo; restringir só o pai não bastaria.)
+        PIVOT 12/12 (desmobilização da gestão de acessos): a NF-e volta ao
+        estado NATIVO. O menu pai "Faturamento" é de account e segue os
+        grupos nativos dele (account.group_account_readonly /
+        account.group_account_invoice — restaurados em
+        data/restaurar_menus_nativos.xml). Os menus da NF-e não têm grupo
+        próprio; quem enxerga o Faturamento enxerga a árvore, e a ACL de
+        nfe.documento/nfe.config continua governando o acesso aos dados.
+
+        groups_id ZERADO EXPLICITAMENTE com (5, 0, 0): omitir o campo NÃO
+        limpa o m2m no upgrade — o replace para base.group_system aplicado
+        em 10/12 ficaria para sempre no banco que já tem o menu.
     -->
     <record id="menu_nfe_root" model="ir.ui.menu">
         <field name="name">NF-e</field>
         <field name="parent_id" ref="account.menu_finance"/>
         <field name="sequence">95</field>
-        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
+        <field name="groups_id" eval="[(5, 0, 0)]"/>
     </record>
 
-    <!--
-        groups_id = group_system EXPLÍCITO (replace 6): em bases que já
-        tiveram outros grupos, o replace limpa o vínculo antigo no upgrade.
-    -->
     <record id="menu_nfe_notas" model="ir.ui.menu">
         <field name="name">Notas fiscais</field>
         <field name="parent_id" ref="menu_nfe_root"/>
         <field name="action" ref="action_nfe_documento"/>
         <field name="sequence">10</field>
-        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
+        <field name="groups_id" eval="[(5, 0, 0)]"/>
     </record>
 
     <record id="menu_nfe_config" model="ir.ui.menu">
@@ -35,6 +35,6 @@
         <field name="parent_id" ref="menu_nfe_root"/>
         <field name="action" ref="action_nfe_config"/>
         <field name="sequence">20</field>
-        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
+        <field name="groups_id" eval="[(5, 0, 0)]"/>
     </record>
 </odoo>

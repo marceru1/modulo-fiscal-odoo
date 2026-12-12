@@ -33,11 +33,16 @@ class TestNfeAcesso(NfeTransferMixin, TransactionCase):
             'company_id': cls.env.company.id,
             'company_ids': [(6, 0, [cls.env.company.id])],
         })
-        # Backoffice (CEO): group_system vê Faturamento/NF-e.
-        cls.usuario_sistema = cls.env['res.users'].create({
-            'name': 'Usuário Sistema NF-e',
-            'login': 'nfe_usuario_sistema',
-            'groups_id': [(6, 0, [cls.env.ref('base.group_system').id])],
+        # PIVOT 12/12: a NF-e volta ao estado NATIVO — sem grupo próprio,
+        # visível para quem enxerga o Faturamento (grupos nativos de account).
+        cls.grupo_faturamento = cls.env.ref('account.group_account_invoice')
+        cls.usuario_faturamento = cls.env['res.users'].create({
+            'name': 'Usuário Faturamento NF-e',
+            'login': 'nfe_usuario_faturamento',
+            'groups_id': [(6, 0, [
+                cls.env.ref('base.group_user').id,
+                cls.grupo_faturamento.id,
+            ])],
             'company_id': cls.env.company.id,
             'company_ids': [(6, 0, [cls.env.company.id])],
         })
@@ -72,16 +77,17 @@ class TestNfeAcesso(NfeTransferMixin, TransactionCase):
         with self.assertRaises(AccessError):
             self.nota_b.linha_ids.with_user(self.usuario_nfe).read(['quantidade'])
 
-    # ── Menu: NF-e é backoffice-only (grupo base.group_system) ───────────────
-    def test_menu_nfe_so_visivel_para_group_system(self):
+    # ── Menu: NF-e no estado NATIVO (sem grupo próprio) ──────────────────────
+    def test_menu_nfe_oculto_sem_grupo_de_faturamento(self):
         menus = self.env['ir.ui.menu'].with_user(self.usuario_nfe)._visible_menu_ids()
 
-        # Operador interno SEM group_system não vê Faturamento nem a árvore
-        # NF-e (acessos_menus.xml faz replace em account.menu_finance e o
-        # submenu NF-e exige group_system).
+        # Sem os grupos nativos de account, o Faturamento (parent) não
+        # aparece e a árvore NF-e não tem por onde ser alcançada. A NF-e em
+        # si não tem grupo próprio (pivot 12/12).
         self.assertNotIn(self.env.ref('account.menu_finance').id, menus)
         self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_root').id, menus)
         self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_notas').id, menus)
+        self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_config').id, menus)
         # A ACL de account.move continua barrando as faturas do crediário.
         self.assertNotIn(
             self.env.ref('account.menu_action_move_out_invoice_type').id, menus
@@ -89,20 +95,24 @@ class TestNfeAcesso(NfeTransferMixin, TransactionCase):
         with self.assertRaises(AccessError):
             self.env['account.move'].with_user(self.usuario_nfe).search([])
 
-    def test_menu_nfe_visivel_para_group_system(self):
-        menus = self.env['ir.ui.menu'].with_user(self.usuario_sistema)._visible_menu_ids()
+    def test_menu_nfe_visivel_com_grupo_de_faturamento(self):
+        menus = self.env['ir.ui.menu'].with_user(self.usuario_faturamento)._visible_menu_ids()
 
         self.assertIn(self.env.ref('account.menu_finance').id, menus)
         self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_root').id, menus)
         self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_notas').id, menus)
         self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_config').id, menus)
 
-    def test_configuracao_so_aparece_para_group_system(self):
-        sem_sistema = self.env['ir.ui.menu'].with_user(self.usuario_nfe)._visible_menu_ids()
-        self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_config').id, sem_sistema)
-
-        com_sistema = self.env['ir.ui.menu'].with_user(self.usuario_sistema)._visible_menu_ids()
-        self.assertIn(self.env.ref('meu_modulo_fiscal.menu_nfe_config').id, com_sistema)
+    def test_menu_nfe_sem_grupo_restritivo_proprio(self):
+        # A restrição por grupo_system aplicada em 10/12 sai no pivot: o
+        # menu volta a ser governado só pelo parent nativo + ACL dos modelos.
+        for xmlid in ('menu_nfe_root', 'menu_nfe_notas', 'menu_nfe_config'):
+            with self.subTest(menu=xmlid):
+                menu = self.env.ref('meu_modulo_fiscal.' + xmlid)
+                self.assertFalse(
+                    menu.groups_id,
+                    '%s não pode ter grupo próprio' % xmlid,
+                )
 
     # ── Lista e filtros ──────────────────────────────────────────────────────
     def test_lista_sem_criacao_avulsa(self):

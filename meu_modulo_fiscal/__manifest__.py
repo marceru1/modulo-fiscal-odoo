@@ -14,17 +14,14 @@
         # purchase.model_* quebram o load; em base sem Compras, o upgrade
         # INSTALA o módulo (efeito lateral desejado da feature).
         'purchase',
-        # acessos_menus.xml mexe em menus-raiz nativos — cada módulo que
-        # fornecia um xmlid tocado vira dependência (install -i em DB sem
-        # Vendas crasheava em sale.sale_menu_root).
+        # account/stock/product sustentam os modelos fiscais e o prazo; mail
+        # é usado pelo message_post do sigilo (mail.mt_note). Os apps que só
+        # existiam para os menus da gestão de acessos (sale, hr, calendar,
+        # project_todo, spreadsheet_dashboard, utm) saíram no pivot 12/12:
+        # a restauração dos menus resolve cada xmlid com
+        # raise_if_not_found=False (models/menus_nativos.py).
         'account',
-        'sale',
-        'hr',
-        'calendar',
         'mail',
-        'project_todo',
-        'spreadsheet_dashboard',
-        'utm',
     ],
     'data': [
         'data/br.ncm.csv',
@@ -74,6 +71,10 @@
         # fatura nativa do Odoo): wizard do botao "Registrar Pagamento" do
         # cadastro ficou dormente (import/ACL/action/testes comentados).
         # 'views/prazo_pagamento_wizard_views.xml',
+        # PIVOT 12/12: restaura o groups_id NATIVO dos 10 menus-raiz que a
+        # gestão de acessos prendia em base.group_system. Via <function>
+        # porque os módulos donos de menus opcionais saíram das depends.
+        'data/restaurar_menus_nativos.xml',
         # prazo-por-contato (ticket 08): liga account_use_credit_limit nas
         # empresas para o grupo nativo Credit Limits aparecer na ficha do
         # contato (idempotente — só empresas com a flag falsa).
@@ -105,10 +106,6 @@
         # navegação do perfil "Consulta de vendas" (mesmas actions da
         # consulta existente, fora da raiz do PDV).
         'views/acessos_consulta_vendas_menu_views.xml',
-        # acessos-menus-fornecedores: menus-raiz nativos atrás de
-        # base.group_system (registrado após as views de acessos). Aplicado
-        # no upgrade (-u); append (4) preserva grupos já existentes no menu.
-        'views/acessos_menus.xml',
         # nfe-modelo-55: filial destinatária na transferência de estoque
         # (origem da NF-e modelo 55).
         'views/stock_picking_nfe_views.xml',

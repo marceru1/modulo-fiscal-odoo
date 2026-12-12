@@ -47,3 +47,5 @@ from . import test_sigilo_fornecedores_supplierinfo
 from . import test_sigilo_fornecedores_compras
 # Sigilo de fornecedores (ticket 06: fornecedor nasce restrito).
 from . import test_sigilo_fornecedores_criacao
+# PIVOT 12/12: menus-raiz restaurados ao groups_id nativo.
+from . import test_menus_nativos_restaurados
