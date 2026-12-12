@@ -1,43 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Consulta de vendas (ticket 05): leitura dos dados usados pela
-         consulta de vendas existente, sem qualquer poder de operação no
-         PDV. O grupo NÃO herda grupos do PDV (sem implied_ids): as
-         permissões do Odoo são aditivas e a escrita continua vindo apenas
-         de quem já tem o grupo nativo do PDV (DEC-002/DEC-004).
+    <!-- sigilo-fornecedores: permissão de negócio da DEC-004. Grupo OCULTO,
+         sem implied_ids e sem ACL própria: só classifica/ver fornecedor
+         restrito. Nenhum usuário recebe este grupo no install/upgrade.
 
-         Nenhum usuário recebe este grupo no install/upgrade: ele é a base
-         do perfil "Consulta de vendas" (ticket 06), aplicado explicitamente
-         pelo painel de perfis. -->
-    <record id="group_consulta_vendas" model="res.groups">
-        <field name="name">Consulta de vendas</field>
-        <field name="category_id" ref="base.module_category_sales_point_of_sale"/>
-        <field name="comment">Somente leitura das vendas do PDV e dos dados
-            usados pela consulta de vendas, restrita às empresas permitidas.
-            Não concede operação de caixa.</field>
-    </record>
-
-    <!-- sigilo-fornecedores (ticket 01): permissão de negócio da DEC-004.
-         Grupo oculto, sem implied_ids e sem ACL própria: só classifica/ver
-         fornecedor restrito. Nenhum usuário recebe este grupo no install/
-         upgrade; a concessão é pelo perfil "Fornecedores sigilosos" (ticket
-         03), via painel. O bloqueio/exceção por registro chegam no ticket 02. -->
+         PIVOT 12/12 (desmobilização da gestão de acessos): a concessão é
+         EXCLUSIVA por bash — scripts/conceder_sigilo_fornecedores.py. Não
+         existe caminho de UI para conceder o selo. O bloqueio/exceção por
+         registro vive neste arquivo desde o mesmo pivot. -->
     <record id="grupo_fornecedores_sigilosos" model="res.groups">
         <field name="name">Fornecedores sigilosos (ver e manter)</field>
         <field name="category_id" ref="base.module_category_hidden"/>
         <field name="comment">Permissão de negócio para classificar contatos
             como fornecedor restrito e enxergar os fornecedores restritos,
             seus representantes e os pedidos/vínculos correspondentes.
-            Não é consequência de ser administrador nem do perfil antigo
-            "Fornecedores".</field>
+            Não é consequência de ser administrador. Concedida apenas por
+            scripts/conceder_sigilo_fornecedores.py (shell).</field>
     </record>
 
-    <!-- sigilo-fornecedores (ticket 02): aposenta o bloqueio por is_company e
-         a exceção antiga. ORDEM: RULE antes do GRUPO. Se o grupo saísse com a
-         regra viva, `rule_group_rel` ficaria vazio (FK ON DELETE RESTRICT
-         bloqueia; se passasse, a regra órfã viraria GLOBAL = AND e mataria a
-         exceção). Os <delete> rodam no upgrade mesmo em bloco noupdate (o
-         loader só pula update); em base virgem só logam "missing XML ID". -->
+    <!-- sigilo-fornecedores (ticket 02): limpeza HISTÓRICA do modelo antigo
+         (bloqueio por is_company e exceção "Fornecedores"). Ids já removidos
+         em todos os bancos conhecidos — os <delete> só logam "missing XML ID".
+         ORDEM: RULE antes do GRUPO. Se o grupo saísse com a regra viva,
+         `rule_group_rel` ficaria vazio (FK ON DELETE RESTRICT bloqueia; se
+         passasse, a regra órfã viraria GLOBAL = AND e mataria a exceção). -->
     <delete id="rule_contatos_restritos" model="ir.rule"/>
     <delete id="grupo_contatos_restritos" model="res.groups"/>
     <delete id="rule_contatos_bloqueio_padrao" model="ir.rule"/>

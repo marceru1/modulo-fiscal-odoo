@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- PIVOT 12/12 (desmobilização da gestão de acessos): restaura o
+         groups_id NATIVO dos 10 menus-raiz que views/acessos_menus.xml
+         prendia em base.group_system. Remover o xmlid não desfaz o m2m —
+         o Odoo não limpa campo omitido no update —, então a restauração é
+         declarativa e roda a cada `-u` (idempotente).
+
+         Via <function> (e não <record>): os módulos donos de sale/hr/
+         calendar/project_todo/spreadsheet_dashboard/utm saíram das depends;
+         o método resolve cada xmlid com raise_if_not_found=False e ignora
+         menu de módulo não instalado (o -i em base limpa não crasha). -->
+    <function model="menus.nativos" name="restaurar"/>
+</odoo>
