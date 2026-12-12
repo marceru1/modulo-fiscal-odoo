@@ -4,7 +4,7 @@ import pytz
 from collections import defaultdict
 from datetime import datetime
 from odoo import models, api, fields, _
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 from odoo.osv.expression import AND
 import logging
 import os
@@ -1102,8 +1102,9 @@ class PosSession(models.Model):
 
         Returns:
             dict: {'faturas': [{id, name, invoice_date_due, amount_residual,
-            payment_state}...], 'total_residual': float} — faturas ordenadas
-            por vencimento (a mesma ordem que o popup ja mostrava).
+            payment_state}...], 'total_residual': float, 'truncado': bool} —
+            faturas ordenadas por vencimento; 'total_residual' soma TODAS as
+            faturas abertas e 'truncado' avisa quando a lista foi cortada.
         """
         return self.env['res.partner'].browse(
             partner_id
@@ -1178,5 +1179,142 @@ class PosSession(models.Model):
                 'data_hora': self._fmt_manaus(fields.Datetime.now()),
                 'numero_pdv': self.config_id.id,
                 'operador': self.user_id.name,
+            },
+        }
+
+    def create_recebimentos(self, lines, payment_method_id=None):
+        """Registra o recebimento de VÁRIAS faturas numa única transação.
+
+        O lote é tudo-ou-nada (DEC-004): todas as linhas são pré-validadas
+        antes de qualquer pagamento ser criado (DEC-015); se uma única linha
+        estiver inválida, levanta erro nomeando a fatura e nada é gravado.
+        Cada fatura é recebida pelo núcleo compartilhado
+        ``account.move._prazo_registrar_recebimento`` — este método só agrupa,
+        valida o lote e monta o comprovante único (DEC-002).
+
+        Args:
+            lines (list[dict]): ``[{'invoice_id': int, 'amount': float}, ...]``
+                na ordem em que o operador confirmou.
+            payment_method_id (int): método de pagamento escolhido no PDV —
+                o MESMO para o lote inteiro (DEC-008).
+
+        Returns:
+            dict: ``{'success': True, 'message': str, 'comprovante': {...}}``.
+            O comprovante carrega cliente, data_hora, numero_pdv, operador,
+            forma_pagamento, ``valor_total`` e ``faturas`` (lista com fatura,
+            pedido e valor_pago, na ordem recebida).
+        """
+        self.ensure_one()
+        if not lines:
+            raise UserError('Nenhuma fatura informada para recebimento.')
+
+        # ── Pré-validação do lote INTEIRO antes de criar qualquer pagamento ──
+        faturas = []
+        vistas = set()
+        for linha in lines:
+            linha = linha or {}
+            invoice_id = linha.get('invoice_id')
+            amount = linha.get('amount')
+            fatura = (
+                self.env['account.move'].browse(invoice_id)
+                if invoice_id else self.env['account.move']
+            )
+            if not fatura.exists():
+                raise UserError('Fatura %s nao encontrada.' % invoice_id)
+            if fatura.id in vistas:
+                raise UserError(
+                    'A fatura %s aparece mais de uma vez no recebimento.'
+                    % fatura.name
+                )
+            vistas.add(fatura.id)
+            if fatura.state != 'posted':
+                raise UserError(
+                    'A fatura %s nao esta confirmada (state=%s).'
+                    % (fatura.name, fatura.state)
+                )
+            if fatura.payment_state not in ('not_paid', 'partial'):
+                raise UserError('A fatura %s ja foi quitada.' % fatura.name)
+            try:
+                amount = float(amount)
+            except (TypeError, ValueError):
+                raise UserError(
+                    'Valor invalido para a fatura %s.' % fatura.name
+                )
+            if amount <= 0:
+                raise UserError(
+                    'Valor invalido (%.2f) para a fatura %s: o valor deve '
+                    'ser maior que zero.' % (amount, fatura.name)
+                )
+            if amount < 1.0:
+                raise UserError(
+                    'Valor minimo de R$ 1,00 (fatura %s).' % fatura.name
+                )
+            if amount > fatura.amount_residual + 0.001:
+                raise UserError(
+                    'Valor superior ao saldo da fatura %s (R$ %.2f).'
+                    % (fatura.name, fatura.amount_residual)
+                )
+            faturas.append((fatura, amount))
+
+        # O comprovante é UM e tem um único "cliente": faturas de clientes
+        # diferentes no mesmo lote seriam um comprovante incoerente.
+        parceiro = faturas[0][0].partner_id
+        if any(fatura.partner_id != parceiro for fatura, _amount in faturas):
+            raise UserError(
+                'As faturas do recebimento pertencem a clientes diferentes.'
+            )
+
+        # ── Execução: núcleo compartilhado, uma fatura por vez ─────────────
+        pagamentos = []
+        for fatura, amount in faturas:
+            resultado = fatura._prazo_registrar_recebimento(
+                amount=amount,
+                payment_method_id=payment_method_id,
+                pos_session=self,
+                memo_prefix='Recebimento PDV',
+            )
+            if not resultado.get('success'):
+                # Corrida (fatura paga em outro caixa entre a validação e a
+                # criação): levanta para a transação da RPC desfazer o lote.
+                raise UserError(
+                    'Falha ao receber a fatura %s: %s'
+                    % (fatura.name, resultado.get('message', ''))
+                )
+            pagamentos.append((fatura, resultado))
+
+        # ── Comprovante único: lista por fatura + total recebido ───────────
+        primeiro_pagamento = pagamentos[0][1]['payment']
+        forma_pagamento = (
+            primeiro_pagamento.x_payment_method_id.name
+            if primeiro_pagamento.x_payment_method_id else ''
+        )
+        itens = []
+        valor_total = 0.0
+        for fatura, resultado in pagamentos:
+            pedido = fatura.pos_order_ids[:1]
+            numero_pedido = (
+                (pedido.pos_reference or pedido.name) if pedido else False
+            ) or fatura.invoice_origin or '—'
+            pago = resultado['payment'].amount
+            valor_total += pago
+            itens.append({
+                'fatura': fatura.name,
+                'pedido': numero_pedido,
+                'valor_pago': pago,
+            })
+        valor_total = round(valor_total, 2)
+
+        return {
+            'success': True,
+            'message': 'Recebidos R$ %.2f em %d faturas.'
+                       % (valor_total, len(itens)),
+            'comprovante': {
+                'cliente': parceiro.name or '',
+                'data_hora': self._fmt_manaus(fields.Datetime.now()),
+                'numero_pdv': self.config_id.id,
+                'operador': self.user_id.name,
+                'forma_pagamento': forma_pagamento,
+                'valor_total': valor_total,
+                'faturas': itens,
             },
         }
