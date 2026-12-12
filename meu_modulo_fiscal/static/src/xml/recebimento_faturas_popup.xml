@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <!--
+        Popup de seleção MÚLTIPLA de faturas do Recebimento do PDV
+        (spec recebimento-multiplas-faturas, DEC-014).
+
+        Componente próprio, NÃO herda do SelectionPopup do core: o contrato
+        single-select fecha no clique e devolve um payload só. Reusa o Dialog
+        do core e o padrão de rodapé com total do popup anterior.
+
+        Cada linha inteira alterna a marcação (mouse/touch only, DEC-003).
+        O botão "Receber" nasce desabilitado sem nenhuma fatura marcada
+        (DEC-006). O rodapé mostra o total em aberto (backend) e o selecionado
+        (soma dos residuais marcados, DEC-009), com rótulos distintos.
+    -->
+    <t t-name="meu_modulo_fiscal.RecebimentoFaturasPopup">
+        <Dialog title="props.title" footer="false" contentClass="'pb-5'"
+                bodyClass="'d-flex flex-column gap-2 border-bottom'">
+            <!-- Lista cortada pelo backend (limit): o total em aberto continua
+                 incluindo as faturas não exibidas. Aviso explícito (ticket 03). -->
+            <div t-if="props.truncado" class="alert alert-warning py-2 mb-0 small" role="alert">
+                Existem mais faturas em aberto do que as listadas aqui.
+            </div>
+            <div class="d-flex flex-column gap-2">
+                <t t-foreach="props.faturas" t-as="fatura" t-key="fatura.id">
+                    <div class="d-flex align-items-center gap-3 border rounded p-3"
+                         role="button"
+                         t-att-class="{ 'border-primary bg-info-subtle': this.estaMarcada(fatura.id) }"
+                         t-on-click="() => this.alternar(fatura.id)">
+                        <i t-attf-class="fa fs-4 {{ this.estaMarcada(fatura.id) ? 'fa-check-square-o text-action' : 'fa-square-o text-muted' }}"/>
+                        <div class="d-flex flex-column flex-grow-1">
+                            <span class="fw-bold" t-esc="fatura.name"/>
+                            <span class="small">
+                                Venc. <t t-esc="this.formatarData(fatura.invoice_date_due)"/> ·
+                                <t t-esc="this.formatarMoeda(fatura.amount_residual)"/> ·
+                                <t t-esc="this.rotuloStatus(fatura.payment_state)"/>
+                            </span>
+                        </div>
+                    </div>
+                </t>
+            </div>
+            <footer class="modal-footer d-flex flex-column align-items-stretch gap-2 pt-2 mt-2 border-top">
+                <div class="d-flex justify-content-between">
+                    <span t-esc="props.totalLabel"/>
+                </div>
+                <div class="d-flex justify-content-between fw-bold">
+                    <span>Selecionado</span>
+                    <span t-esc="this.formatarMoeda(this.resumo.totalResidual)"/>
+                </div>
+                <button class="btn btn-primary btn-lg w-100"
+                        t-att-disabled="!this.resumo.quantidade"
+                        t-on-click="() => this.confirmar()">
+                    Receber
+                </button>
+            </footer>
+        </Dialog>
+    </t>
+
+</templates>

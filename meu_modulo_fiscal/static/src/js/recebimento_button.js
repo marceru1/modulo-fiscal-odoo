@@ -5,9 +5,10 @@ import { useService } from "@web/core/utils/hooks";
 import { renderToElement } from "@web/core/utils/render";
 import { PartnerList } from "@point_of_sale/app/screens/partner_list/partner_list";
 import { SelectionPopup } from "@point_of_sale/app/utils/input_popups/selection_popup";
-import { SelectionPopupComTotal } from "./selection_popup_total";
 import { NumberPopup } from "@point_of_sale/app/utils/input_popups/number_popup";
 import { makeAwaitable, ask } from "@point_of_sale/app/store/make_awaitable_dialog";
+import { RecebimentoFaturasPopup } from "./recebimento_faturas_popup";
+import { formatarMoeda } from "./recebimento_faturas_helper";
 import { printFallback } from "./receipt_print_helper";
 import { solicitarRefreshSnapshot } from "./fechamento_outbox";
 
@@ -33,8 +34,8 @@ patch(Navbar.prototype, {
         }
 
         // ── 2. Buscar faturas em aberto do parceiro via ORM (SERVER-FIRST) ──────
-        // pos.session.faturas_aberto_data busca as faturas E soma o total em
-        // Python: o JS exibe o que o backend devolve, não recalcula nada.
+        // pos.session.faturas_aberto_data devolve a lista E o total em aberto
+        // de TODAS as faturas (não só da página) + a flag de truncamento.
         let faturasData = null;
         try {
             faturasData = await this.orm.call(
@@ -57,94 +58,74 @@ patch(Navbar.prototype, {
             return;
         }
 
-        // ── 3. Mostrar lista de faturas via SelectionPopup ──────────────────────
-        // Formata cada fatura como label legível para o operador.
-        const statusLabel = (state) => {
-            if (state === "partial") return "Parcial";
-            if (state === "not_paid") return "Em aberto";
-            return state;
-        };
-
-        const formatDate = (isoDate) => {
-            if (!isoDate) return "—";
-            // isoDate: "2026-07-14"
-            const [year, month, day] = isoDate.split("-");
-            return `${day}/${month}/${year}`;
-        };
-
-        const formatCurrency = (amount) => {
-            return "R$ " + Number(amount).toFixed(2).replace(".", ",");
-        };
-
-        const invoiceItems = invoices.map((inv) => ({
-            id: inv.id,
-            label: `${inv.name} — ${formatDate(inv.invoice_date_due)} — ${formatCurrency(inv.amount_residual)} (${statusLabel(inv.payment_state)})`,
-            item: inv,
-        }));
-
-        const selectedItem = await makeAwaitable(this.dialog, SelectionPopupComTotal, {
+        // ── 3. Popup de MÚLTIPLA seleção (uma caixinha por fatura) ──────────────
+        const selecao = await makeAwaitable(this.dialog, RecebimentoFaturasPopup, {
             title: `Faturas em aberto — ${selectedPartner.name}`,
-            list: invoiceItems,
-            totalLabel: `Total em aberto: ${formatCurrency(faturasData.total_residual)}`,
+            faturas: invoices,
+            totalLabel: `Total em aberto: ${formatarMoeda(faturasData.total_residual)}`,
+            truncado: !!faturasData.truncado,
         });
 
-        if (!selectedItem) {
+        if (!selecao) {
             // Operador cancelou a seleção
             return;
         }
-
-        const selectedInvoice = selectedItem;
-        const amountResidual = selectedInvoice.amount_residual;
-
-        // ── 4. NumberPopup para digitar o valor a receber ────────────────────
-        // Repete até obter um valor válido ou o operador cancelar.
-        let amount = null;
-        while (true) {
-            const rawValue = await makeAwaitable(this.dialog, NumberPopup, {
-                title: `Valor a receber — ${selectedInvoice.name}`,
-                startingValue: amountResidual.toFixed(2),
-                confirmText: "OK",
-                cancelText: "Cancelar",
-            });
-
-            if (!rawValue) {
-                // Operador cancelou o NumberPopup
-                return;
-            }
-
-            // Converte e arredonda para 2 casas (mesma precisão enviada ao backend)
-            const parsed = parseFloat(rawValue);
-            if (isNaN(parsed)) {
-                this.notification.add("Valor inválido. Digite um número.", { type: "warning" });
-                continue;
-            }
-
-            amount = Math.round(parsed * 100) / 100;
-
-            if (amount <= 0) {
-                this.notification.add("Valor inválido. Digite um valor maior que zero.", { type: "warning" });
-                continue;
-            }
-
-            // Validação client-side (alinhada com o backend: tolerância de R$ 0,001)
-            if (amount < 1.0) {
-                this.notification.add("Valor mínimo de R$ 1,00", { type: "warning" });
-                continue;
-            }
-
-            if (amount > amountResidual + 0.001) {
-                this.notification.add("Valor superior ao saldo da fatura (R$ " + amountResidual.toFixed(2) + ")", { type: "warning" });
-                continue;
-            }
-
-            break;
+        const marcadas = selecao.faturas || [];
+        if (marcadas.length === 0) {
+            return;
         }
 
-        // ── 5. Selecionar a forma de pagamento (DEC-001) ───────────────────────
-        // Métodos configurados no caixa, excluindo pay_later (DEC-003):
-        // recebimento de fatura não gera NFC-e, então não usa os métodos fiscais.
-        // Odoo 18: métodos ficam no registry this.pos.models["pos.payment.method"]
-        // (não existe this.pos.payment_methods no store).
+        // ── 4. Um NumberPopup por fatura marcada (DEC-001) ────────────────────
+        // Cancelar em QUALQUER um aborta o lote inteiro: nada é registrado
+        // (DEC-005).
+        const linhas = [];
+        for (const invoice of marcadas) {
+            const amountResidual = invoice.amount_residual;
+            let amount = null;
+            while (true) {
+                const rawValue = await makeAwaitable(this.dialog, NumberPopup, {
+                    title: `Valor a receber — ${invoice.name}`,
+                    startingValue: amountResidual.toFixed(2),
+                    confirmButtonLabel: "OK",
+                });
+
+                if (!rawValue) {
+                    // Operador cancelou o NumberPopup → aborta o lote
+                    return;
+                }
+
+                const parsed = parseFloat(rawValue);
+                if (isNaN(parsed)) {
+                    this.notification.add("Valor inválido. Digite um número.", { type: "warning" });
+                    continue;
+                }
+
+                amount = Math.round(parsed * 100) / 100;
+
+                if (amount <= 0) {
+                    this.notification.add("Valor inválido. Digite um valor maior que zero.", { type: "warning" });
+                    continue;
+                }
+
+                // Alinhado com o backend (tolerância de R$ 0,001)
+                if (amount < 1.0) {
+                    this.notification.add("Valor mínimo de R$ 1,00", { type: "warning" });
+                    continue;
+                }
+
+                if (amount > amountResidual + 0.001) {
+                    this.notification.add("Valor superior ao saldo da fatura (R$ " + amountResidual.toFixed(2) + ")", { type: "warning" });
+                    continue;
+                }
+
+                break;
+            }
+            linhas.push({ invoice, amount });
+        }
+
+        // ── 5. Forma de pagamento do LOTE (uma só, DEC-008) ───────────────────
+        // Métodos configurados no caixa, excluindo pay_later (DEC-003 da
+        // feature original): recebimento de fatura não gera NFC-e.
         const paymentMethods = this.pos.models["pos.payment.method"].getAll().filter(
             (pm) => pm.type !== "pay_later"
         );
@@ -175,55 +156,61 @@ patch(Navbar.prototype, {
 
         const selectedMethod = selectedMethodItem;
 
-        // ── 6. Confirmar pagamento com valor + método + fatura ─────────────────
+        // ── 6. Confirmar o lote (lista de faturas + total) ────────────────────
+        const totalCentavos = linhas.reduce(
+            (soma, linha) => soma + Math.round(linha.amount * 100),
+            0
+        );
+        const total = totalCentavos / 100;
+        const detalhe = linhas
+            .map((linha) => `${linha.invoice.name}: ${formatarMoeda(linha.amount)}`)
+            .join("\n");
+
         const confirmed = await ask(this.dialog, {
             title: "Confirmar Recebimento",
-            body: `Confirma o pagamento de ${formatCurrency(amount)} via ${selectedMethod.name} da fatura ${selectedInvoice.name}? (Saldo em aberto: ${formatCurrency(amountResidual)})`,
-            confirmText: "Confirmar",
-            cancelText: "Cancelar",
+            body: `Confirma o recebimento de:\n${detalhe}\nTotal: ${formatarMoeda(total)} via ${selectedMethod.name}?`,
+            confirmLabel: "Confirmar",
+            cancelLabel: "Cancelar",
         });
 
         if (!confirmed) {
             return;
         }
 
-        // ── 7. Chamar o backend para criar e reconciliar o account.payment ────
+        // ── 7. Chamar o backend: UM lote, UMA transação (DEC-004) ─────────────
         let response;
         try {
             this.env.services.ui.block({ message: "Registrando recebimento..." });
             response = await this.orm.call(
                 "pos.session",
-                "create_recebimento",
+                "create_recebimentos",
                 [
                     [this.pos.session.id],
-                    selectedInvoice.id,
-                    Math.round(amount * 100) / 100,
-                    // payment_method_name (legado, mantido para compat retrógrada)
-                    "",
-                    // payment_method_id (novo, DEC-001): int do método escolhido
+                    linhas.map((linha) => ({
+                        invoice_id: linha.invoice.id,
+                        amount: Math.round(linha.amount * 100) / 100,
+                    })),
                     selectedMethod.id,
                 ]
             );
         } catch (e) {
             console.error("[RECEBIMENTO] Erro ao registrar recebimento:", e);
-            this.notification.add(
-                "Erro ao registrar recebimento. Verifique a conexão e tente novamente.",
-                { type: "danger" }
-            );
+            // Erro de validação do backend (nomeia a fatura) sobe na mensagem;
+            // falha de rede/desconhecida cai na mensagem genérica.
+            const msg =
+                (e && e.data && e.data.message) ||
+                "Erro ao registrar recebimento. Verifique a conexão e tente novamente.";
+            this.notification.add(msg, { type: "danger" });
             return;
         } finally {
             this.env.services.ui.unblock();
         }
 
-        // ── 8. Exibir resultado ──────────────────────────────────────────────────
+        // ── 8. Resultado: UM comprovante para o lote (DEC-002/DEC-012) ────────
         if (response && response.success) {
-            // fechamento-offline-fila (ticket 05): o recebimento altera o
-            // saldo do caixa; refresca o snapshot para o fechamento offline
-            // já nascer contando este valor. Best-effort (no-op se ninguém
-            // registrou o gancho).
+            // O lote altera o saldo do caixa: refresca o snapshot do fechamento
+            // offline UMA única vez, independentemente do número de faturas.
             solicitarRefreshSnapshot();
-            // DEC-002: popup de sucesso com "Reimprimir" em vez de notification
-            // (notification não tem ação secundária).
             try {
                 await this._printComprovante(response.comprovante);
             } catch (e) {
@@ -231,10 +218,9 @@ patch(Navbar.prototype, {
             }
             const reprint = await ask(this.dialog, {
                 title: "Pagamento registrado",
-                // formatCurrency já inclui o prefixo "R$ " — sem prefixo duplicado
-                body: `${formatCurrency(amount)} — Fatura ${selectedInvoice.name}`,
-                confirmText: "OK",
-                cancelText: "Reimprimir",
+                body: `${linhas.length} fatura(s) — ${formatarMoeda(response.comprovante.valor_total)}`,
+                confirmLabel: "OK",
+                cancelLabel: "Reimprimir",
             });
             if (reprint === false && response.comprovante) {
                 // Reimprimir sem nova RPC (re-render + print)
