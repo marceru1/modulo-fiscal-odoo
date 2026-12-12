@@ -162,37 +162,50 @@ function assertBalancedTags(source) {
     console.log("✓ 8: comprovante XML bem-formado");
 }
 
-// ── 9: a linha PEDIDO existe exatamente UMA vez ──────────────────────────
+// ── 9: a linha PEDIDO existe uma vez POR FORMATO (lote × unitário) ───────
 {
+    // recebimento-multiplas-faturas (DEC-002/DEC-011): o comprovante ganhou um
+    // bloco de LOTE (t-if="data.comprovante.faturas") com PEDIDO por fatura, e
+    // o formato unitário antigo virou o ramo t-else. Os dois ramos são
+    // mutuamente exclusivos: na impressão só um PEDIDO do bloco de
+    // identificação aparece.
     const ocorrencias = comprovante.match(/PEDIDO/g) || [];
     assert.strictEqual(
         ocorrencias.length,
-        1,
-        `comprovante: PEDIDO deve aparecer uma única vez; achou ${ocorrencias.length}`
+        2,
+        `comprovante: PEDIDO deve aparecer uma vez por formato (lote + unitário); achou ${ocorrencias.length}`
     );
-    console.log("✓ 9: comprovante tem uma única linha PEDIDO");
+    assert(
+        comprovante.includes('t-if="data.comprovante.faturas"') &&
+            comprovante.includes('<t t-else="">'),
+        "os dois PEDIDO devem estar em ramos condicionais exclusivos"
+    );
+    console.log("✓ 9: comprovante tem um PEDIDO por formato (ramos exclusivos)");
 }
 
 // ── 10: o número vem do dict do comprovante, com fallback '—' ────────────
 {
-    const bloco = comprovante.match(/PEDIDO[\s\S]{0,240}/);
-    assert(bloco, "linha PEDIDO do comprovante não encontrada");
     assert(
-        /<t t-esc="data\.comprovante\.pedido \|\| '—'"\s*\/>/.test(bloco[0]),
+        /<t t-esc="data\.comprovante\.pedido \|\| '—'"\s*\/>/.test(comprovante),
         "o número deve sair de data.comprovante.pedido via t-esc, com fallback '—'"
     );
+    assert(
+        /<t t-esc="fatura\.pedido \|\| '—'"\s*\/>/.test(comprovante),
+        "cada fatura do lote também imprime o pedido com fallback '—'"
+    );
     assert(!/t-raw/.test(comprovante), "t-raw é XSS-unsafe, não usar");
-    console.log("✓ 10: comprovante usa data.comprovante.pedido (fallback '—')");
+    console.log("✓ 10: comprovante usa data.comprovante.pedido/fatura.pedido (fallback '—')");
 }
 
 // ── 11: mesmo estilo das demais linhas e no bloco de identificação ───────
 {
-    const idxFatura = comprovante.indexOf("FATURA");
-    const idxPedido = comprovante.indexOf("PEDIDO");
-    const idxCliente = comprovante.indexOf("CLIENTE");
+    // No ramo unitário (t-else): FATURA → PEDIDO → CLIENTE.
+    const idxFatura = comprovante.lastIndexOf("<span>FATURA</span>");
+    const idxPedido = comprovante.lastIndexOf("<span>PEDIDO</span>");
+    const idxCliente = comprovante.indexOf("<span>CLIENTE</span>");
     assert(idxFatura !== -1 && idxCliente !== -1, "âncoras FATURA/CLIENTE não encontradas");
     assert(
-        idxPedido > idxFatura && idxPedido < idxCliente,
+        idxFatura < idxPedido && idxPedido < idxCliente,
         "PEDIDO deve ficar no bloco de identificação, logo após FATURA"
     );
     // A linha usa a mesma classe das demais (fechamento-linha) — o estilo CSS
