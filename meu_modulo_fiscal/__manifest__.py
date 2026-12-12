@@ -27,10 +27,6 @@
         'data/br.ncm.csv',
         # nfe-modelo-55: record rules da NF-e por empresa (sem grupos próprios).
         'security/nfe_security.xml',
-        # gestao-acessos-por-funcao: grupo próprio "Consulta de vendas"
-        # (antes do ACL CSV, que o referencia). O bloco sigilo foi movido
-        # para sigilo_partner.xml (pivot 12/12); este arquivo sai no ticket 03.
-        'security/acessos_grupos.xml',
         # sigilo-fornecedores (pivot 12/12): grupo de negócio + regras
         # non-global de res.partner. Carregado ANTES dos arquivos abaixo,
         # que fazem ref ao grupo.
@@ -41,11 +37,6 @@
         # sigilo-fornecedores (ticket 05): regras de purchase.order e linhas.
         'security/sigilo_purchase.xml',
         'security/ir.model.access.csv',
-        # gestao-acessos-por-funcao: catálogo de modelos da consulta de acessos.
-        'data/acessos_catalogo.xml',
-        # gestao-acessos-por-funcao: matriz seed de perfis (noupdate=1 —
-        # upgrade não sobrescreve edições do painel; não aplica a ninguém).
-        'data/acessos_perfis_seed.xml',
         # etiquetas-produto-impressao: paperformats, reports e templates QWeb
         # antes das views — a view do wizard referencia a action registrada aqui.
         'report/etiquetas_reports.xml',
@@ -90,22 +81,6 @@
         'views/web_login_cleanup.xml',
         'views/pos_order_report_analise_views.xml',
         'views/consulta_vendas_caixa_dia_views.xml',
-        # gestao-acessos-por-funcao: operação de baseline "zerar" (ticket 11).
-        # Carregada ANTES da lista Pessoas — a lista referencia esta action.
-        'views/acessos_zerar_views.xml',
-        # gestao-acessos-por-funcao: menu Acessos + lista Pessoas (leitura).
-        'views/acessos_pessoas_views.xml',
-        # acessos-quadro-visual: menu "Quadro" sob a raiz Acessos (depois da
-        # view que cria o menu raiz). Client action de página cheia.
-        'views/acessos_quadro_views.xml',
-        'views/acessos_consulta_views.xml',
-        'views/acessos_consulta_pessoa_views.xml',
-        'views/acessos_perfis_views.xml',
-        'views/acessos_atribuir_views.xml',
-        'views/acessos_historico_views.xml',
-        # navegação do perfil "Consulta de vendas" (mesmas actions da
-        # consulta existente, fora da raiz do PDV).
-        'views/acessos_consulta_vendas_menu_views.xml',
         # nfe-modelo-55: filial destinatária na transferência de estoque
         # (origem da NF-e modelo 55).
         'views/stock_picking_nfe_views.xml',
@@ -261,19 +236,6 @@
             # template usa a classe/handler registrados no JS.
             'meu_modulo_fiscal/static/src/js/rastreio_produto.js',
             'meu_modulo_fiscal/static/src/xml/rastreio_produto.xml',
-            # acessos-consulta-matriz: widget do campo Json `matriz` nos
-            # formulários de acessos. Só backend — NUNCA no bundle do POS.
-            # JS antes do XML — o template usa os helpers do componente.
-            'meu_modulo_fiscal/static/src/js/acessos_matriz.js',
-            'meu_modulo_fiscal/static/src/xml/acessos_matriz.xml',
-            'meu_modulo_fiscal/static/src/css/acessos_matriz.scss',
-            # acessos-quadro-visual (fase 2): quadro de 3 colunas que REUSA o
-            # widget da matriz. Só backend — NUNCA no bundle do PDV. O JS do
-            # quadro importa a matriz, então vem DEPOIS dela; JS antes do XML
-            # (o template usa os métodos do componente).
-            'meu_modulo_fiscal/static/src/js/acessos_quadro.js',
-            'meu_modulo_fiscal/static/src/xml/acessos_quadro.xml',
-            'meu_modulo_fiscal/static/src/css/acessos_quadro.scss',
         ],
     },
     'installable': True,

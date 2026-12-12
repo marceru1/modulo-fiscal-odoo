@@ -28,18 +28,3 @@ from . import nfe_documento
 # PIVOT 12/12: restauração (idempotente) dos grupos nativos dos 10 menus-raiz
 # que a gestão de acessos prendia em base.group_system.
 from . import menus_nativos
-
-# Gestão de acessos por função (consulta, perfis e histórico).
-from . import acessos_servico
-from . import acessos_mixin
-from . import acessos_modelo
-from . import acessos_consulta_pessoa
-from . import acessos_perfil
-from . import acessos_vinculo
-from . import acessos_historico
-from . import acessos_atribuir
-# Baseline "zerar" (ticket 11): estende o serviço e adiciona o wizard/guarda.
-from . import acessos_zerar
-# Quadro visual (fase 2): leitura do quadro + entrada do wizard de prévia.
-from . import acessos_quadro
-from . import acessos_menu
