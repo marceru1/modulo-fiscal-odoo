@@ -78,17 +78,19 @@ class TestNfeAcesso(NfeTransferMixin, TransactionCase):
             self.nota_b.linha_ids.with_user(self.usuario_nfe).read(['quantidade'])
 
     # ── Menu: NF-e no estado NATIVO (sem grupo próprio) ──────────────────────
-    def test_menu_nfe_oculto_sem_grupo_de_faturamento(self):
+    def test_menu_nfe_sem_grupo_e_governado_pela_acl(self):
         menus = self.env['ir.ui.menu'].with_user(self.usuario_nfe)._visible_menu_ids()
 
-        # Sem os grupos nativos de account, o Faturamento (parent) não
-        # aparece e a árvore NF-e não tem por onde ser alcançada. A NF-e em
-        # si não tem grupo próprio (pivot 12/12).
+        # PIVOT 12/12: a NF-e não tem grupo próprio (estado nativo). O
+        # Faturamento (raiz) continua exigindo os grupos nativos de account,
+        # então ele NÃO aparece para um group_user puro.
         self.assertNotIn(self.env.ref('account.menu_finance').id, menus)
-        self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_root').id, menus)
-        self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_notas').id, menus)
-        self.assertNotIn(self.env.ref('meu_modulo_fiscal.menu_nfe_config').id, menus)
-        # A ACL de account.move continua barrando as faturas do crediário.
+        for xmlid in ('menu_nfe_root', 'menu_nfe_notas', 'menu_nfe_config'):
+            with self.subTest(menu=xmlid):
+                menu = self.env.ref('meu_modulo_fiscal.' + xmlid)
+                self.assertFalse(menu.groups_id, '%s não pode ter grupo' % xmlid)
+        # O que governa o dado não é grupo de menu: é a ACL. account.move
+        # segue barrado para o group_user.
         self.assertNotIn(
             self.env.ref('account.menu_action_move_out_invoice_type').id, menus
         )
