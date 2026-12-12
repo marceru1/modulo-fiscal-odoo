@@ -158,30 +158,47 @@ class ResPartner(models.Model):
     def _prazo_faturas_abertas(self, limit=50):
         """Faturas em aberto do parceiro + o TOTAL residual, tudo no backend.
 
+        O total soma TODAS as faturas abertas do parceiro — não só a página
+        exibida. Com o recebimento em lote, um total que ignorasse as faturas
+        além do limite seria uma mentira na tela do operador.
+
         Args:
-            limit (int): teto de faturas (o popup do PDV não pagina; 50 cobre
-                o caso real de uso).
+            limit (int): teto de faturas exibidas (o popup do PDV não pagina;
+                50 cobre o caso real de uso).
 
         Returns:
             dict: {'faturas': [{id, name, invoice_date_due, amount_residual,
-            payment_state}...], 'total_residual': float} — faturas ordenadas
-            por vencimento.
+            payment_state}...], 'total_residual': float, 'truncado': bool} —
+            faturas ordenadas por vencimento; 'truncado' indica que existem
+            mais faturas abertas do que a lista devolvida.
         """
         self.ensure_one()
+        dominio = prazo_faturas_abertas_domain(self.id)
+        # Busca um a mais para saber se a lista foi cortada sem uma segunda
+        # query de contagem.
         faturas = self.env['account.move'].search_read(
-            prazo_faturas_abertas_domain(self.id),
+            dominio,
             ['name', 'invoice_date_due', 'amount_residual', 'payment_state'],
-            limit=limit,
+            limit=limit + 1,
             order='invoice_date_due',
         )
+        truncado = len(faturas) > limit
+        faturas = faturas[:limit]
         # `date` cru não sobe por JSON (TypeError no serializador): normaliza
         # para string 'YYYY-MM-DD' — o JS já fatia ano-mês-dia no label.
         for f in faturas:
             f['invoice_date_due'] = str(f['invoice_date_due'] or '')
-        # Soma no Python: os registros já vieram lidos; uma segunda query de
-        # aggregate (read_group) gastaria um round-trip e duplicaria o domínio.
-        total = sum((f['amount_residual'] for f in faturas), 0.0)
-        return {'faturas': faturas, 'total_residual': total}
+        # Soma no banco no domínio COMPLETO (uma agregação, sem carregar os
+        # registros): o total em aberto não pode depender do limite da lista.
+        agregado = self.env['account.move']._read_group(
+            dominio, aggregates=['amount_residual:sum']
+        )
+        total = agregado[0][0] if agregado else 0.0
+        return {
+            'faturas': faturas,
+            'total_residual': total or 0.0,
+            'truncado': truncado,
+        }
 
     def _compute_prazo_tem_fatura_aberta(self):
         for partner in self:

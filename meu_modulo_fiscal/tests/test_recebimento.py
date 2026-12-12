@@ -1,5 +1,6 @@
 from odoo.tests import TransactionCase
 from odoo import fields
+from odoo.exceptions import UserError
 from datetime import datetime
 import pytz
 
@@ -112,6 +113,32 @@ class TestRecebimento(TransactionCase):
             'amount_return': 0.0,
             'account_move': self.invoice.id,
         })
+
+    def _nova_fatura(self, valor, partner=None):
+        """Cria e posta uma fatura de cliente com o valor informado."""
+        invoice = self.env['account.move'].create({
+            'move_type': 'out_invoice',
+            'partner_id': (partner or self.partner).id,
+            'invoice_date': fields.Date.today(),
+            'invoice_line_ids': [(0, 0, {
+                'name': 'Produto Teste Lote',
+                'quantity': 1.0,
+                'price_unit': valor,
+            })],
+        })
+        invoice.action_post()
+        return invoice
+
+    def _contar_pagamentos(self):
+        return self.env['account.payment'].search_count([
+            ('partner_id', '=', self.partner.id),
+            ('payment_type', '=', 'inbound'),
+        ])
+
+    def _contar_movs(self):
+        return self.env['x.prazo.movimentacao'].search_count([
+            ('partner_id', '=', self.partner.id),
+        ])
 
     # ── Caso 1: Pagamento parcial ──────────────────────────────────────────
     def test_pagamento_parcial(self):
@@ -385,3 +412,169 @@ class TestRecebimento(TransactionCase):
 
         self.assertTrue(result['success'])
         self.assertEqual(result['comprovante']['pedido'], '—')
+
+    # ═══ Lote de recebimentos (spec recebimento-multiplas-faturas) ════════
+    # ── Caso 22: duas faturas num lote, comprovante único ─────────────────
+    def test_lote_recebe_duas_faturas(self):
+        """Duas faturas quitadas numa chamada → 2 pagamentos na sessão,
+        2 movs e UM comprovante com a lista e o total."""
+        fatura2 = self._nova_fatura(50.0)
+        pm = self._create_payment_method('PIX')
+
+        result = self.pos_session.create_recebimentos(
+            [
+                {'invoice_id': self.invoice.id, 'amount': 100.0},
+                {'invoice_id': fatura2.id, 'amount': 50.0},
+            ],
+            pm.id,
+        )
+
+        self.assertTrue(result['success'])
+        comp = result['comprovante']
+        self.assertEqual(
+            [f['fatura'] for f in comp['faturas']],
+            [self.invoice.name, fatura2.name],
+            msg="o comprovante lista as faturas na ordem recebida",
+        )
+        self.assertAlmostEqual(comp['valor_total'], 150.0, places=2)
+        self.assertEqual(comp['cliente'], self.partner.name)
+        self.assertEqual(comp['operador'], self.pos_session.user_id.name)
+        self.assertEqual(comp['forma_pagamento'], 'PIX')
+        self.assertIsInstance(comp['numero_pdv'], int)
+
+        pagamentos = self.env['account.payment'].search([
+            ('partner_id', '=', self.partner.id),
+            ('payment_type', '=', 'inbound'),
+        ])
+        self.assertEqual(len(pagamentos), 2)
+        self.assertEqual(
+            set(pagamentos.mapped('pos_session_id').ids),
+            {self.pos_session.id},
+            msg="todo pagamento do lote pertence ao caixa que recebeu",
+        )
+        for pagamento in pagamentos:
+            self.assertIn('Recebimento PDV', pagamento.memo)
+
+        self.assertIn(self.invoice.payment_state, ('in_payment', 'paid'))
+        self.assertIn(fatura2.payment_state, ('in_payment', 'paid'))
+
+        movs = self.env['x.prazo.movimentacao'].search([
+            ('partner_id', '=', self.partner.id),
+            ('tipo', '=', 'pagamento'),
+        ])
+        self.assertEqual(
+            set(movs.mapped('fatura_name')),
+            {self.invoice.name, fatura2.name},
+            msg="cada fatura recebida gera sua movimentação 'pagamento'",
+        )
+
+    # ── Caso 23: atomicidade — uma linha inválida não cria nada ───────────
+    def test_lote_atomico_linha_invalida_nao_cria_nada(self):
+        """Fatura já quitada no lote → erro nomeando a fatura e ZERO
+        pagamentos/movs novos (nada do lote é gravado)."""
+        fatura2 = self._nova_fatura(50.0)
+        self.pos_session.create_recebimento(fatura2.id, 50.0)  # quita por fora
+        pagamentos_antes = self._contar_pagamentos()
+        movs_antes = self._contar_movs()
+
+        with self.assertRaises(UserError) as ctx:
+            self.pos_session.create_recebimentos([
+                {'invoice_id': self.invoice.id, 'amount': 30.0},
+                {'invoice_id': fatura2.id, 'amount': 10.0},
+            ])
+
+        self.assertIn(fatura2.name, str(ctx.exception))
+        self.assertEqual(self._contar_pagamentos(), pagamentos_antes)
+        self.assertEqual(self._contar_movs(), movs_antes)
+        self.assertAlmostEqual(self.invoice.amount_residual, 100.0, places=2)
+
+    # ── Caso 24: fatura repetida no lote ──────────────────────────────────
+    def test_lote_fatura_repetida_rejeitado(self):
+        """A mesma fatura duas vezes no lote → erro; nada é gravado."""
+        with self.assertRaises(UserError):
+            self.pos_session.create_recebimentos([
+                {'invoice_id': self.invoice.id, 'amount': 30.0},
+                {'invoice_id': self.invoice.id, 'amount': 20.0},
+            ])
+
+        self.assertEqual(self._contar_pagamentos(), 0)
+        self.assertAlmostEqual(self.invoice.amount_residual, 100.0, places=2)
+
+    # ── Caso 25: valor acima do residual no lote ──────────────────────────
+    def test_lote_valor_acima_do_residual_rejeitado(self):
+        """Valor acima do residual → erro; nenhum pagamento criado."""
+        with self.assertRaises(UserError) as ctx:
+            self.pos_session.create_recebimentos([
+                {'invoice_id': self.invoice.id, 'amount': 110.0},
+            ])
+
+        self.assertIn('superior', str(ctx.exception).lower())
+        self.assertEqual(self._contar_pagamentos(), 0)
+        self.assertAlmostEqual(self.invoice.amount_residual, 100.0, places=2)
+
+    # ── Caso 26: lote vazio ───────────────────────────────────────────────
+    def test_lote_vazio_rejeitado(self):
+        with self.assertRaises(UserError):
+            self.pos_session.create_recebimentos([])
+
+        self.assertEqual(self._contar_pagamentos(), 0)
+
+    # ── Caso 27: faturas de clientes diferentes ──────────────────────────
+    def test_lote_parceiros_diferentes_rejeitado(self):
+        """O comprovante é um só: misturar clientes no lote é incoerente."""
+        outro = self.env['res.partner'].create({'name': 'Outro Cliente Lote'})
+        fatura_outro = self._nova_fatura(50.0, partner=outro)
+
+        with self.assertRaises(UserError):
+            self.pos_session.create_recebimentos([
+                {'invoice_id': self.invoice.id, 'amount': 30.0},
+                {'invoice_id': fatura_outro.id, 'amount': 50.0},
+            ])
+
+        self.assertEqual(self._contar_pagamentos(), 0)
+
+    # ── Caso 28: parcial por fatura dentro do mesmo lote ──────────────────
+    def test_lote_parcial_por_fatura(self):
+        """Uma fatura parcial + outra total no mesmo lote."""
+        fatura2 = self._nova_fatura(50.0)
+
+        result = self.pos_session.create_recebimentos([
+            {'invoice_id': self.invoice.id, 'amount': 30.0},
+            {'invoice_id': fatura2.id, 'amount': 50.0},
+        ])
+
+        self.assertTrue(result['success'])
+        self.assertEqual(self.invoice.payment_state, 'partial')
+        self.assertAlmostEqual(self.invoice.amount_residual, 70.0, places=2)
+        self.assertIn(fatura2.payment_state, ('in_payment', 'paid'))
+        self.assertEqual(
+            [(f['fatura'], f['valor_pago'])
+             for f in result['comprovante']['faturas']],
+            [(self.invoice.name, 30.0), (fatura2.name, 50.0)],
+        )
+        self.assertAlmostEqual(
+            result['comprovante']['valor_total'], 80.0, places=2
+        )
+
+    # ── Caso 29: total em aberto agrega TODAS + flag truncado ─────────────
+    def test_faturas_aberto_data_total_agregado_e_truncado(self):
+        """Com mais faturas que o limite, o total inclui as não exibidas e
+        a flag 'truncado' avisa."""
+        self._nova_fatura(50.0)
+        self._nova_fatura(70.0)  # + a fatura de 100 do setUp = 220 no total
+
+        limitado = self.pos_session.faturas_aberto_data(
+            self.partner.id, limit=2
+        )
+        self.assertEqual(len(limitado['faturas']), 2)
+        self.assertAlmostEqual(
+            limitado['total_residual'], 220.0, places=2,
+            msg="o total soma TODAS as faturas abertas, não só a página",
+        )
+        self.assertTrue(limitado['truncado'])
+
+        completo = self.pos_session.faturas_aberto_data(self.partner.id)
+        self.assertEqual(len(completo['faturas']), 3)
+        self.assertAlmostEqual(completo['total_residual'], 220.0, places=2)
+        self.assertFalse(completo['truncado'])
+

@@ -174,14 +174,16 @@
             'meu_modulo_fiscal/static/src/xml/fechamento_simplificar.xml',
             'meu_modulo_fiscal/static/src/xml/fechamento_receipt.xml',
             'meu_modulo_fiscal/static/src/xml/comprovante_parcial_receipt.xml',
+            # recebimento-multiplas-faturas: popup de seleção múltipla
+            # (uma caixinha por fatura) + comprovante único com lista e total.
+            # Componente próprio (não herda o SelectionPopup do core, DEC-014);
+            # helper puro antes do componente, JS antes do XML, e o popup antes
+            # do recebimento_button.js que o importa.
+            'meu_modulo_fiscal/static/src/js/recebimento_faturas_helper.js',
+            'meu_modulo_fiscal/static/src/js/recebimento_faturas_popup.js',
+            'meu_modulo_fiscal/static/src/xml/recebimento_faturas_popup.xml',
             'meu_modulo_fiscal/static/src/js/recebimento_button.js',
             'meu_modulo_fiscal/static/src/xml/recebimento_button.xml',
-            # recebimento-total-faturas: popup de faturas com TOTAL no rodapé.
-            # A soma é server-side (pos.session.faturas_aberto_data). A subclasse
-            # do SelectionPopup existe para NÃO patchar o popup do core (que
-            # mudaria todos os popups de seleção do Odoo). JS antes do XML.
-            'meu_modulo_fiscal/static/src/js/selection_popup_total.js',
-            'meu_modulo_fiscal/static/src/xml/selection_popup_total.xml',
             # botao-atualizar-pdv: item "Atualizar" no menu sanduíche (recupera
             # tela travada sem F5). O XML ancora no node criado por
             # recebimento_button.xml — precisa vir DEPOIS dele nesta lista.
