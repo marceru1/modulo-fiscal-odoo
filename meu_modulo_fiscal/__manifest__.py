@@ -214,6 +214,10 @@
         # (stock.picking internal/incoming) em vez de download de PDF.
         'web.assets_backend': [
             'meu_modulo_fiscal/static/src/js/picking_print_helper.js',
+            # nfe-emitir-feedback: desfecho da NF-e na hora do clique Emitir
+            # (toast autorizada / pop-up de rejeição com motivo). O poll usa
+            # o nfe_observar_danfe + o GET do DANFE já na dev do middleware.
+            'meu_modulo_fiscal/static/src/js/nfe_emitir_feedback.js',
             # etiquetas-produto-impressao: botão de impressão direta no wizard de
             # etiquetas. O JS registra o campo que fala com o QZ Tray (instalado
             # no PC da impressora); o XML o renderiza. JS antes do XML.

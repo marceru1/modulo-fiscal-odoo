@@ -622,6 +622,36 @@ class NfeDocumento(models.Model):
             'url': '/web/content/%s' % anexo.id,
         }
 
+    def _nfe_consultar_danfe(self):
+        """GET do DANFE no middleware + classificação do desfecho.
+
+        SEM ``UserError``: o chamador decide o desfecho (``_nfe_baixar_danfe``
+        converte em mensagens pro operador; ``nfe_observar_danfe``, o polling
+        pós-Emitir, devolve dict pro JavaScript). ``requests.RequestException``
+        PROPAGA. Devolve {'classificacao', 'corpo', 'conteudo', 'status_code'}.
+        """
+        self.ensure_one()
+        url_base, token = self._nfe_config_base()
+        url = url_base.rstrip('/') + NFE_DANFE_PATH % self.nfe_middleware_documento_id
+        _logger.debug("[NF-e] %s: GET do DANFE: %s", self.name, url)
+        resposta = requests.get(
+            url,
+            headers={'X-Webhook-Token': token},
+            timeout=self._nfe_webhook_timeout(),
+        )
+        corpo = self._nfe_corpo_resposta(resposta)
+        return {
+            'classificacao': classificar_resposta_danfe(
+                resposta.status_code,
+                resposta.headers.get('Content-Type'),
+                corpo,
+                bool(resposta.content),
+            ),
+            'corpo': corpo,
+            'conteudo': resposta.content,
+            'status_code': resposta.status_code,
+        }
+
     def _nfe_baixar_danfe(self):
         """Consulta o DANFE no middleware e grava o anexo (primeiro clique).
 
@@ -638,15 +668,8 @@ class NfeDocumento(models.Model):
         Nunca loga o token. ``requests.get`` com o MESMO timeout do webhook.
         """
         self.ensure_one()
-        url_base, token = self._nfe_config_base()
-        url = url_base.rstrip('/') + NFE_DANFE_PATH % self.nfe_middleware_documento_id
-        _logger.debug("[NF-e] %s: GET do DANFE: %s", self.name, url)
         try:
-            resposta = requests.get(
-                url,
-                headers={'X-Webhook-Token': token},
-                timeout=self._nfe_webhook_timeout(),
-            )
+            consulta = self._nfe_consultar_danfe()
         except requests.exceptions.RequestException as erro:
             _logger.warning(
                 "[NF-e] %s: middleware inacessível ao buscar DANFE (%s).",
@@ -657,16 +680,11 @@ class NfeDocumento(models.Model):
                 "rede/config, clique Imprimir NF-e de novo."
             ) % type(erro).__name__) from erro
 
-        corpo = self._nfe_corpo_resposta(resposta)
-        classificacao = classificar_resposta_danfe(
-            resposta.status_code,
-            resposta.headers.get('Content-Type'),
-            corpo,
-            bool(resposta.content),
-        )
+        classificacao = consulta['classificacao']
+        corpo = consulta['corpo']
 
         if classificacao == 'pdf':
-            return self._nfe_anexar_danfe(resposta.content)
+            return self._nfe_anexar_danfe(consulta['conteudo'])
         if classificacao == 'rejeitada':
             motivo = (
                 corpo.get('motivo') or corpo.get('erro')
@@ -704,12 +722,12 @@ class NfeDocumento(models.Model):
         detalhe = (", status '%s'" % status_json) if status_json else ''
         _logger.warning(
             "[NF-e] %s: DANFE indisponível (HTTP %s%s).",
-            self.name, resposta.status_code, detalhe,
+            self.name, consulta['status_code'], detalhe,
         )
         raise UserError(_(
             "O DANFE ainda não está disponível para impressão (HTTP %s%s). "
             "Aguarde alguns instantes e clique Imprimir NF-e de novo."
-        ) % (resposta.status_code, detalhe))
+        ) % (consulta['status_code'], detalhe))
 
     def _nfe_anexar_danfe(self, conteudo_pdf):
         """Grava o PDF como anexo da nota e devolve a ação de abertura.
@@ -732,6 +750,47 @@ class NfeDocumento(models.Model):
             "[NF-e] %s: DANFE anexado (ir.attachment #%s).", self.name, anexo.id,
         )
         return self._nfe_abrir_pdf(anexo)
+
+    # Status devolvidos pro polling do Emitir (nfe_emitir_feedback.js):
+    # 'ignorar' (recibo não caiu — o clique falhou por outro motivo), 'pronto'
+    # (autorizada; PDF anexado), 'rejeitada' (+motivo), 'processando',
+    # 'indisponivel' (token/404/5xx/rede/config).
+    def nfe_observar_danfe(self):
+        """Polling pós-Emitir chamado do JavaScript: desfecho SEM UserError.
+
+        O front consulta enquanto a autorização não chega; o desfecho vira
+        feedback na hora do clique (toast autorizada / pop-up de rejeita).
+        Este método NUNCA levanta — decidir o feedback é do frontend.
+        """
+        self.ensure_one()
+        if self.state != 'enviada' or not self.nfe_middleware_documento_id:
+            return {'status': 'ignorar', 'motivo': False}
+        anexo = self._nfe_anexo_danfe()
+        if anexo:
+            return {'status': 'pronto', 'motivo': False}
+        try:
+            consulta = self._nfe_consultar_danfe()
+        except (requests.exceptions.RequestException, UserError) as erro:
+            _logger.warning(
+                "[NF-e] %s: consulta pós-emissão sem desfecho (%s%s%s).",
+                self.name,
+                type(erro).__name__,
+                ": %s" % erro.args[0] if isinstance(erro, UserError) else "",
+            )
+            return {'status': 'indisponivel', 'motivo': False}
+        classificacao = consulta['classificacao']
+        if classificacao == 'pdf':
+            self._nfe_anexar_danfe(consulta['conteudo'])
+            return {'status': 'pronto', 'motivo': False}
+        if classificacao == 'rejeitada':
+            motivo = (
+                consulta['corpo'].get('motivo') or consulta['corpo'].get('erro')
+                or _("sem motivo informado pelo middleware.")
+            )
+            return {'status': 'rejeitada', 'motivo': motivo}
+        if classificacao == 'preparando':
+            return {'status': 'processando', 'motivo': False}
+        return {'status': 'indisponivel', 'motivo': False}
 
     def _nfe_preparar_envio(self):
         """Monta o JSON enviado ao webhook NF-e (o middleware armazena o
