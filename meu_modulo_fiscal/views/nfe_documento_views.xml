@@ -23,6 +23,14 @@
                             class="btn-primary"
                             invisible="state != 'validada' or divergente"
                             confirm="Enviar esta NF-e ao middleware? O POST é real e coloca a nota na fila de emissão: a resposta é um recibo, NÃO é autorização."/>
+                    <!-- nfe-danfe-impressao: abre o DANFE da nota enviado ao
+                         middleware (o PDF da primeira consulta fica anexado à
+                         nota; cliques repetidos reusam o anexo). A recusa da
+                         SEFAZ vem pelo GET junto com o motivo. -->
+                    <button name="nfe_imprimir_danfe" type="object" string="Imprimir NF-e"
+                            class="btn-secondary"
+                            invisible="not nfe_middleware_documento_id"
+                            help="Baixa e abre o DANFE em uma nova aba (o PDF fica anexado à nota para os próximos cliques)."/>
                     <button name="nfe_atualizar_da_transferencia" type="object"
                             string="Atualizar da transferência"
                             class="btn-secondary"
