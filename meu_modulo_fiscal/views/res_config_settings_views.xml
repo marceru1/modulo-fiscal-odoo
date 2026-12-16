@@ -25,7 +25,7 @@
                     <setting string="Token Webhook NF-e" id="nfe_webhook_secret_setting" help="Token do header X-Webhook-Token do endpoint NF-e (/api/odoo/nfe). Separado do secret do PDV. Dev/TEST: '0000'; produção: string forte.">
                         <field name="nfe_webhook_secret"/>
                     </setting>
-                    <setting string="Timeout Webhook NF-e (s)" id="nfe_webhook_timeout_setting" help="Timeout do POST da NF-e. Default: 10 (a resposta é apenas o recibo de fila).">
+                    <setting string="Timeout Webhook NF-e (s)" id="nfe_webhook_timeout_setting" help="Timeout do POST da NF-e e do GET do DANFE (Imprimir NF-e). Default: 10 (a resposta do POST é apenas o recibo de fila).">
                         <field name="nfe_webhook_timeout"/>
                     </setting>
                 </block>
