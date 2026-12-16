@@ -283,7 +283,7 @@ patch(ClosePosPopup.prototype, {
     /** Aplica os valores informados no popup sobre uma cópia do relatório. */
     _aplicarContagem(dados) {
         const copia = JSON.parse(JSON.stringify(dados));
-        const countedPayments = this._getCountedValues();
+        const countedPayments = this._getCountedValues(dados);
         for (const saldo of copia.saldo_detalhado || []) {
             const counted = countedPayments[saldo.nome];
             if (counted !== undefined) {
@@ -297,12 +297,21 @@ patch(ClosePosPopup.prototype, {
     /**
      * Lê os valores "Counted" que o operador digitou no ClosePosPopup.
      * Retorna um dict { nome_metodo: valor_informado }.
+     *
+     * Não-dinheiro: espelha o `calculado` da linha homônima em
+     * `dados.saldo_detalhado`, que no backend é vendas + recebimentos do
+     * método (`_calc_saldo_detalhado`). O `pm.amount` do
+     * get_closing_control_data só soma `pos.payment`, então recebimentos a
+     * prazo (account.payment com pos_session_id) ficavam de fora e a linha
+     * imprimia DIFERENÇA negativa. Com INFORMADO = CALCULADO a diferença é 0.
+     * Se o método não estiver no saldo detalhado, cai para `pm.amount`.
      */
-    _getCountedValues() {
+    _getCountedValues(dados) {
         const result = {};
         const payments = this.state.payments;
 
-        // Cash (default_cash_details)
+        // Cash (default_cash_details): contagem física da gaveta informada
+        // pelo operador. NÃO espelha o calculado — é o que se confere.
         const cashDetails = this.props.default_cash_details;
         if (cashDetails && payments[cashDetails.id]) {
             const countedStr = payments[cashDetails.id].counted || "0";
@@ -311,12 +320,16 @@ patch(ClosePosPopup.prototype, {
             }
         }
 
-        // Non-cash (bank + pay_later): usa o valor calculado do sistema.
-        // Os inputs "Counted" foram removidos do popup (fechamento_simplificar.xml),
-        // então o operador não digita mais esses valores. O pm.amount é o valor
-        // real das transações — INFORMADO = CALCULADO, DIFERENÇA = 0 no relatório.
+        // Non-cash (bank + pay_later): os inputs "Counted" foram removidos do
+        // popup (fechamento_simplificar.xml), então o operador não digita
+        // mais esses valores.
+        const calculados = {};
+        for (const saldo of (dados && dados.saldo_detalhado) || []) {
+            calculados[saldo.nome] = saldo.calculado;
+        }
         for (const pm of this.props.non_cash_payment_methods) {
-            result[pm.name] = pm.amount ?? 0;
+            const calculado = calculados[pm.name];
+            result[pm.name] = calculado !== undefined ? calculado : pm.amount ?? 0;
         }
 
         return result;
