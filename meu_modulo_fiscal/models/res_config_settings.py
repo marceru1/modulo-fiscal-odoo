@@ -41,6 +41,7 @@ class ResConfigSettings(models.TransientModel):
         string='Timeout Webhook NF-e (segundos)',
         config_parameter='meu_modulo_fiscal.nfe_webhook_timeout',
         default=10.0,
-        help='Tempo máximo do POST da NF-e. Default: 10 segundos — a resposta '
-             'é apenas o recibo; a autorização SEFAZ acontece na fila.',
+        help='Tempo máximo do POST da NF-e e também do GET do DANFE '
+             '(botão Imprimir NF-e). Default: 10 segundos — a resposta do '
+             'POST é apenas o recibo; a autorização SEFAZ acontece na fila.',
     )

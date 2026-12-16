@@ -33,6 +33,7 @@ from .nfe_config import (
     IND_IE_DEST_SELECTION,
     UF_IBGE_SELECTION,
 )
+from .nfe_danfe import classificar_resposta_danfe
 
 _logger = logging.getLogger(__name__)
 
@@ -46,6 +47,12 @@ NFE_STATE_SELECTION = [
 # 09/12/2026). A base URL é a MESMA do webhook do PDV (meu_modulo_fiscal.
 # middleware_url); só trocam o path e o token.
 NFE_WEBHOOK_PATH = '/api/odoo/nfe'
+
+# Path do GET do DANFE (contrato nfe-danfe-impressao, 16/12/2026): mesma
+# base URL e token próprio do webhook NF-e; o documento_id vem do recibo.
+# A matriz de respostas é classificada em models/nfe_danfe.py (função pura,
+# provável fora do Odoo).
+NFE_DANFE_PATH = '/api/odoo/nfe/%s/danfe'
 
 # Whitelist de tributos da emissão v1: o webhook aceita qualquer CST (store
 # cru), mas a EMISSÃO v1 do middleware só emite alíquota zero (CSOSN
@@ -391,8 +398,8 @@ class NfeDocumento(models.Model):
             )
         return self._nfe_enviar_middleware()
 
-    def _nfe_config_webhook(self):
-        """(url completa, token) do webhook NF-e, lidos em runtime.
+    def _nfe_config_base(self):
+        """(base URL, token) da integração NF-e, lidos em runtime.
 
         Base URL MESMA do PDV (``meu_modulo_fiscal.middleware_url``); token
         PRÓPRIO (``meu_modulo_fiscal.nfe_webhook_secret``), nunca o secret do
@@ -412,6 +419,11 @@ class NfeDocumento(models.Model):
                 "(meu_modulo_fiscal.nfe_webhook_secret). Ele é SEPARADO do "
                 "secret do PDV; em dev/TEST o middleware usa '0000'."
             ))
+        return url, token
+
+    def _nfe_config_webhook(self):
+        """(url completa, token) do webhook NF-e."""
+        url, token = self._nfe_config_base()
         return url.rstrip('/') + NFE_WEBHOOK_PATH, token
 
     def _nfe_webhook_timeout(self):
@@ -562,6 +574,164 @@ class NfeDocumento(models.Model):
                 'sticky': False,
             },
         }
+
+    # ── DANFE: consulta, anexo e abertura ────────────────────────────────────
+    def nfe_imprimir_danfe(self):
+        """Botão **Imprimir NF-e** da nota enviada: abre o DANFE.
+
+        O DANFE é gerado NO MIDDLEWARE depois da autorização SEFAZ — o POST
+        do Emitir devolve apenas o recibo de fila. O primeiro clique consulta
+        ``GET /api/odoo/nfe/{documento_id}/danfe`` e grava o PDF como anexo
+        da nota; os cliques seguintes reusam o anexo, sem novo HTTP.
+        """
+        self.ensure_one()
+        if not self.nfe_middleware_documento_id:
+            raise UserError(_(
+                "Esta NF-e não tem documento no middleware: o DANFE só "
+                "existe depois do Emitir, com o recibo (documento_id)."
+            ))
+        anexo = self._nfe_anexo_danfe()
+        if anexo:
+            return self._nfe_abrir_pdf(anexo)
+        return self._nfe_baixar_danfe()
+
+    def _nfe_nome_anexo_danfe(self):
+        """Nome estável do anexo (a referência da nota é imutável)."""
+        self.ensure_one()
+        return "DANFE %s.pdf" % self.name
+
+    def _nfe_anexo_danfe(self):
+        """Anexo do DANFE desta nota (vazio enquanto não foi baixado)."""
+        self.ensure_one()
+        return self.env['ir.attachment'].sudo().search([
+            ('res_model', '=', 'nfe.documento'),
+            ('res_id', '=', self.id),
+            ('name', '=', self._nfe_nome_anexo_danfe()),
+        ], limit=1)
+
+    def _nfe_abrir_pdf(self, anexo):
+        """Abre o PDF em nova aba.
+
+        O content controller do Odoo 18 (``/web/content/<int:id>``,
+        addons/web/controllers/binary.py:66) reusa o acesso ao registro
+        vinculado: o operador que lê a nota lê o anexo dela.
+        """
+        return {
+            'type': 'ir.actions.act_url',
+            'target': 'new',
+            'url': '/web/content/%s' % anexo.id,
+        }
+
+    def _nfe_baixar_danfe(self):
+        """Consulta o DANFE no middleware e grava o anexo (primeiro clique).
+
+        Contrato da rota (em implementação no middleware em 16/12/2026;
+        a classificação pura está em ``models/nfe_danfe.py``):
+        - 200 ``application/pdf`` com corpo → anexo ``ir.attachment`` + abre;
+          cliques repetidos REUSAM o anexo (:meth:`nfe_imprimir_danfe`);
+        - JSON ``status: 'rejeitada'`` + ``motivo`` → o motivo vai pro
+          operador (o alias ``erro`` é aceito);
+        - 200/202 sem PDF (JSON em preparação) → mensagem de nova tentativa;
+        - 404 documento ausente, 401/403 token recusado e demais → triagem
+          ou nova tentativa.
+
+        Nunca loga o token. ``requests.get`` com o MESMO timeout do webhook.
+        """
+        self.ensure_one()
+        url_base, token = self._nfe_config_base()
+        url = url_base.rstrip('/') + NFE_DANFE_PATH % self.nfe_middleware_documento_id
+        _logger.debug("[NF-e] %s: GET do DANFE: %s", self.name, url)
+        try:
+            resposta = requests.get(
+                url,
+                headers={'X-Webhook-Token': token},
+                timeout=self._nfe_webhook_timeout(),
+            )
+        except requests.exceptions.RequestException as erro:
+            _logger.warning(
+                "[NF-e] %s: middleware inacessível ao buscar DANFE (%s).",
+                self.name, type(erro).__name__,
+            )
+            raise UserError(_(
+                "Não foi possível falar com o middleware (%s). Resolvida a "
+                "rede/config, clique Imprimir NF-e de novo."
+            ) % type(erro).__name__) from erro
+
+        corpo = self._nfe_corpo_resposta(resposta)
+        classificacao = classificar_resposta_danfe(
+            resposta.status_code,
+            resposta.headers.get('Content-Type'),
+            corpo,
+            bool(resposta.content),
+        )
+
+        if classificacao == 'pdf':
+            return self._nfe_anexar_danfe(resposta.content)
+        if classificacao == 'rejeitada':
+            motivo = (
+                corpo.get('motivo') or corpo.get('erro')
+                or _("sem motivo informado pelo middleware.")
+            )
+            _logger.warning(
+                "[NF-e] %s: DANFE indisponível — nota rejeitada (%s).",
+                self.name, motivo,
+            )
+            raise UserError(
+                _("NF-e rejeitada pelo middleware: %s") % motivo
+            )
+        if classificacao == 'pdf_vazio':
+            _logger.warning(
+                "[NF-e] %s: 200 application/pdf com corpo vazio.", self.name,
+            )
+            raise UserError(_(
+                "O middleware respondeu com o DANFE vazio. Tente novamente; "
+                "persistindo, é triagem técnica."
+            ))
+        if classificacao == 'nao_encontrado':
+            raise UserError(_(
+                "Documento %s não encontrado no middleware (HTTP 404). "
+                "Tente de novo; persistindo, é triagem técnica do documento_id."
+            ) % self.nfe_middleware_documento_id)
+        if classificacao == 'token_recusado':
+            _logger.warning("[NF-e] %s: token recusado no GET do DANFE.", self.name)
+            raise UserError(_(
+                "Token do webhook NF-e recusado: confira o 'Token Webhook "
+                "NF-e' nas configurações do Odoo e o env do middleware."
+            ))
+        # 'preparando' e 'indisponivel': a emissão é em fila no middleware —
+        # quase sempre é só o DANFE ainda não pronto.
+        status_json = (corpo.get('status') or '')
+        detalhe = (", status '%s'" % status_json) if status_json else ''
+        _logger.warning(
+            "[NF-e] %s: DANFE indisponível (HTTP %s%s).",
+            self.name, resposta.status_code, detalhe,
+        )
+        raise UserError(_(
+            "O DANFE ainda não está disponível para impressão (HTTP %s%s). "
+            "Aguarde alguns instantes e clique Imprimir NF-e de novo."
+        ) % (resposta.status_code, detalhe))
+
+    def _nfe_anexar_danfe(self, conteudo_pdf):
+        """Grava o PDF como anexo da nota e devolve a ação de abertura.
+
+        ``sudo``: o anexo é gravado por máquina do fluxo (mesma razão dos
+        snapshots); a abertura depois volta pelo content controller, que
+        exige leitura da NOTE (não do anexo em si).
+        """
+        self.ensure_one()
+        anexo = self.env['ir.attachment'].sudo().create({
+            # 'raw' em vez de 'datas' base64 (convenção Odoo 18:
+            # addons/web/controllers/binary.py, upload_attachment).
+            'name': self._nfe_nome_anexo_danfe(),
+            'res_model': 'nfe.documento',
+            'res_id': self.id,
+            'mimetype': 'application/pdf',
+            'raw': conteudo_pdf,
+        })
+        _logger.info(
+            "[NF-e] %s: DANFE anexado (ir.attachment #%s).", self.name, anexo.id,
+        )
+        return self._nfe_abrir_pdf(anexo)
 
     def _nfe_preparar_envio(self):
         """Monta o JSON enviado ao webhook NF-e (o middleware armazena o

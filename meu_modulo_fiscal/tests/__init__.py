@@ -23,6 +23,7 @@ from . import test_nfe_acesso
 from . import test_nfe_dados_fiscais
 from . import test_nfe_validacao
 from . import test_nfe_emissao
+from . import test_nfe_danfe
 from . import test_nfe_divergencia
 
 # Sigilo de fornecedores (ticket 01: marca explícita e herança em cadeia).
