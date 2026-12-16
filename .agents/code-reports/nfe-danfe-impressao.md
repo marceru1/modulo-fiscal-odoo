@@ -111,3 +111,66 @@ mostra o motivo da SEFAZ.
 
 Nada restante: spec de 1 ticket fechado. Observação registrada (não mudou
 código): anexo velho após reemissão/carta de correção no middleware.
+
+---
+
+# FIXES ROUND 1 — nfe-emitir-feedback (feedback do desfecho no clique Emitir)
+
+Marcão (16/12): "esse botão não tá tendo um feedback legal". Pediu: clicar
+Emitir → botão indisponível esperando a resposta → **se autorizada, toast
+"foi autorizado e já disponível pra impressão"**; **se não, pop-up de erro
+("deu erro na emissão, contate o suporte")**.
+
+## Como fechou (sem tocar no middleware)
+
+O POST do Emitir é RECIBO de fila (DEC do webhook). O desfecho chega depois
+— então o frontend faz o POLLING do GET do DANFE (rota já na dev do
+middleware, `c5a8dd7`): 200 pdf = autorizada; JSON `rejeitada` = recusa com
+motivo; JSON 'processando' = continua esperando.
+
+- **Mecânica core (verificada na árvore local):** `useViewButtons` →
+  `executeButtonCallback` (`view_button_hook.js`) desabilita TODOS os botões
+  do form enquanto `execute()` roda, e `afterExecuteAction`
+  (`FormController.afterExecuteActionButton`, `form_controller.js:640`) roda
+  DENTRO desse envoltório → o poll herda o travamento que o Marcelo pediu.
+- **`nfe_observar_danfe`** (método público, RPC): NUNCA levanta — devolve
+  {'ignorar'|'pronto'|'rejeitada'+motivo|'processando'|'indisponivel'}.
+  'pronto' já anexa o PDF (reuso no botão Imprimir); recibo falho (state !=
+  enviada) → 'ignorar' (o core já mostrou o erro do clique; sem ruído).
+- **`_nfe_consultar_danfe`** extraída de `_nfe_baixar_danfe` (GET +
+  classificação pura; RequestException propaga; mensagens do Imprimir
+  NF-e inalteradas — suíte antiga verde).
+- **`nfe_emitir_feedback.js`** (web.assets_backend): patch em
+  `afterExecuteActionButton` com guarda `nfe_emitir` × `nfe.documento`;
+  poll 15×2s; toast sucesso / `AlertDialog` ("Erro na emissão da NF-e",
+  motivo + "Entre em contato com o suporte.") / aviso "em processamento";
+  `this.model.load()` após o desfecho (botão Imprimir NF-e e grupo
+  Middleware dependem do reload).
+
+## Arquivos
+
+- `models/nfe_documento.py` — `_nfe_consultar_danfe` + `nfe_observar_danfe`.
+- `static/src/js/nfe_emitir_feedback.js` — NOVO + manifest assets_backend.
+- `tests/test_nfe_danfe.py` — helpers p/ nível de módulo (nota_enviada/
+  resposta_pdf/resposta_json/anexos_danfe) + base `NfeDanfeComum` + classe
+  `TestNfeObservarDanfe` (7 casos). Suíte antiga: 14 casos intactos.
+- `tests/test_nfe_emitir_feedback.js` — NOVO, contrato Node (26 casos).
+
+## Rodados
+
+- `node tests/test_nfe_emitir_feedback.js` → 26/26 PASS.
+- `py_compile` (model, tests, manifest) + AST (método público RPC, zero
+  referência morta a `resposta.` em `_nfe_baixar_danfe`).
+
+## Pendente runtime
+
+Suite com `-u` + teste manual do ciclo: Emitir → travado → toast/pop-up.
+Com `NFE_ENVIAR=0` (kill-switch) o desfecho nunca chega → aviso "em
+processamento" (comportamento correto; teste real exige NFE_ENVIAR=1).
+
+## Pontos pro reviewer
+
+- Poll de 30s mantém o cursor/botões travados — decisão do pedido (o
+  operador espera o desfecho). Reversível: MAX_TENTATIVAS/INTERVALO_MS.
+- 'ignorar' cobre 422/401/500 do POST (core já exibe; JS aborta) — o guard
+  é server-side truth (`state == 'enviada'`), não estado stale do cliente.
