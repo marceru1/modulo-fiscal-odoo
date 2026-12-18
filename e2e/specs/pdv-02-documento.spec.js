@@ -135,11 +135,7 @@ test('PDV-02 troca CPF por CNPJ na mesma sessão e preserva zeros à esquerda', 
 
     await test.step('venda 2: CNPJ na mesma sessão limpa o CPF anterior', async () => {
         const watermark = await maxOrderId(backend, scope);
-        await addProduct(page, inspection.product.name);
-        await goToPayment(page);
-        await payAndValidate(page, env.paymentMethodName);
-        await confirmFiscalSale(page);
-        await enterConsumerDocument(page, env.cnpjLeadingZero);
+        await startFiscalSale(page, env, inspection, env.cnpjLeadingZero);
 
         const order = await waitForOrderByDocument(backend, {
             ...scope,
