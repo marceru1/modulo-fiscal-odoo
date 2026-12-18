@@ -34,7 +34,7 @@ const {
 } = require('../support/pos');
 const {
     assertOrderMatchesSale,
-    nowForDomain,
+    maxOrderId,
     waitForExpectedFiscalStatus,
     waitForOrder,
     waitForOrderByDocument,
@@ -99,7 +99,7 @@ test('PDV-02 troca CPF por CNPJ na mesma sessão e preserva zeros à esquerda', 
     const scope = { companyId: inspection.company.id, configId: inspection.config.id };
 
     await test.step('venda 1: CPF iniciado por zero grava o campo do CPF', async () => {
-        const startedAt = nowForDomain();
+        const watermark = await maxOrderId(backend, scope);
         await gotoPos(page, env, inspection.config.id);
         await startFiscalSale(page, env, inspection, env.cpfLeadingZero);
 
@@ -108,7 +108,7 @@ test('PDV-02 troca CPF por CNPJ na mesma sessão e preserva zeros à esquerda', 
             documentField: 'x_cpf_nota',
             document: env.cpfLeadingZero,
             fiscal: true,
-            createdAfter: startedAt,
+            minId: watermark,
         });
         annotateOrder(order, inspection, { documentType: 'cpf', document: env.cpfLeadingZero });
         assertOrderMatchesSale(order, {
@@ -134,7 +134,7 @@ test('PDV-02 troca CPF por CNPJ na mesma sessão e preserva zeros à esquerda', 
     });
 
     await test.step('venda 2: CNPJ na mesma sessão limpa o CPF anterior', async () => {
-        const startedAt = nowForDomain();
+        const watermark = await maxOrderId(backend, scope);
         await addProduct(page, inspection.product.name);
         await goToPayment(page);
         await payAndValidate(page, env.paymentMethodName);
@@ -146,7 +146,7 @@ test('PDV-02 troca CPF por CNPJ na mesma sessão e preserva zeros à esquerda', 
             documentField: 'x_cnpj_nota',
             document: env.cnpjLeadingZero,
             fiscal: true,
-            createdAfter: startedAt,
+            minId: watermark,
         });
         annotateOrder(order, inspection, { documentType: 'cnpj', document: env.cnpjLeadingZero });
         assertOrderMatchesSale(order, {
@@ -180,7 +180,10 @@ test('PDV-02 venda fiscal com documento limpo persiste pedido sem CPF/CNPJ', asy
     environment,
 }) => {
     const { env, inspection } = environment;
-    const startedAt = nowForDomain();
+    const watermark = await maxOrderId(backend, {
+        companyId: inspection.company.id,
+        configId: inspection.config.id,
+    });
 
     await gotoPos(page, env, inspection.config.id);
     await startFiscalSale(page, env, inspection, null);
@@ -190,7 +193,7 @@ test('PDV-02 venda fiscal com documento limpo persiste pedido sem CPF/CNPJ', asy
         configId: inspection.config.id,
         documentField: null,
         fiscal: true,
-        createdAfter: startedAt,
+        minId: watermark,
     });
     annotateOrder(order, inspection, { documentType: 'none', document: '' });
     expect(order.x_confirmacao_venda).toBe(true);

@@ -250,9 +250,10 @@ HTTP bruto ou documento completo do cliente.
   zero à esquerda sobrevive ao popup → sync → ORM. Não são clientes
   provisionados; a limpeza opt-in inclui esses documentos no domínio fechado.
 - **Pedido assertado antes do cupom nos cenários fiscais.** O PDV-02 espera o
-  pedido pago no backend por documento + janela de criação antes de aguardar a
-  tela de recibo. Com middleware parado, a evidência da venda/ pedido pago
-  fica registrada mesmo se a tela bloquear — hipótese a confirmar em DEV.
+  pedido pago no backend por documento + watermark de id (capturado antes da
+  venda, sem depender de fuso) antes de aguardar a tela de recibo. Com
+  middleware parado, a evidência da venda/ pedido pago fica registrada mesmo se
+  a tela bloquear — hipótese a confirmar em DEV.
 - **Reimpressão só na aba Paid.** O TicketScreen abre no filtro de ordens
   ativas; pedidos finalizados vêm de `search_paid_order_ids` quando o filtro
   SYNCED ("Paid") é escolhido. O helper seleciona esse filtro e busca pelo

@@ -110,14 +110,25 @@ async function waitForOrder(rpc, posReference, options = {}) {
 }
 
 /**
- * Instante atual no formato que o ORM aceita em domínio de `create_date`
- * (UTC, sem `T`/`Z`). Capturado ANTES da venda para recortar a janela do
- * cenário quando ainda não há `pos_reference` (a tela de recibo pode estar
- * bloqueada aguardando o retorno fiscal).
- * @returns {string}
+ * Maior id de pedido no escopo ANTES da venda. Serve de watermark para achar o
+ * pedido criado pelo cenário sem depender de fuso: domínio de `create_date`
+ * seria convertido pelo fuso do usuário e poderia incluir pedidos antigos.
+ * @param {import('./odoo-rpc').OdooRpc} rpc
+ * @param {{companyId?: number, configId?: number}} [scope]
  */
-function nowForDomain() {
-    return new Date().toISOString().slice(0, 19).replace('T', ' ');
+async function maxOrderId(rpc, scope = {}) {
+    const domain = [];
+    if (scope.companyId) {
+        domain.push(['company_id', '=', scope.companyId]);
+    }
+    if (scope.configId) {
+        domain.push(['config_id', '=', scope.configId]);
+    }
+    const rows = await rpc.searchRead('pos.order', domain, ['id'], {
+        limit: 1,
+        order: 'id desc',
+    });
+    return rows.length ? rows[0].id : 0;
 }
 
 /**
@@ -127,15 +138,16 @@ function nowForDomain() {
  * pedido ANTES de esperar o cupom, então uma execução em DEV com middleware
  * parado deixa registrado se o bloqueio é só da tela.
  *
- * Filtra por empresa/caixa, janela de criação e pelo documento do consumidor.
- * `documentField` nulo significa venda sem documento (os dois campos vazios).
+ * Filtra por empresa/caixa, watermark de id (`minId`, capturado antes da
+ * venda) e documento do consumidor. `documentField` nulo significa venda sem
+ * documento (os dois campos vazios).
  *
  * @param {import('./odoo-rpc').OdooRpc} rpc
  * @param {{
  *   documentField?: 'x_cpf_nota'|'x_cnpj_nota'|null,
  *   document?: string,
  *   fiscal?: boolean,
- *   createdAfter: string,
+ *   minId?: number,
  *   companyId?: number,
  *   configId?: number,
  *   timeoutMs?: number
@@ -150,8 +162,8 @@ async function waitForOrderByDocument(rpc, options) {
     if (options.configId) {
         domain.push(['config_id', '=', options.configId]);
     }
-    if (options.createdAfter) {
-        domain.push(['create_date', '>=', options.createdAfter]);
+    if (options.minId) {
+        domain.push(['id', '>', options.minId]);
     }
     if (typeof options.fiscal === 'boolean') {
         domain.push(['x_confirmacao_venda', '=', options.fiscal]);
@@ -378,7 +390,7 @@ module.exports = {
     assertOrderMatchesSale,
     cleanupPreviousOrders,
     findOrderByReference,
-    nowForDomain,
+    maxOrderId,
     openOrderInBackend,
     readOrderNameFromForm,
     readOrderPayments,
