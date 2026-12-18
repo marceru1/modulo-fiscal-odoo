@@ -13,6 +13,8 @@
  *   (confirm_popup.js / cpf_input_popup.js)
  */
 
+const { expect } = require('@playwright/test');
+
 const DEFAULT_NAV_TIMEOUT = 120_000;
 const UI_TIMEOUT = 60_000;
 
@@ -100,6 +102,14 @@ async function handleOpeningControl(page) {
 
 /**
  * Adiciona 1 unidade do produto pelo card do catálogo.
+ * A busca do core tem debounce (~500ms). Em vez de espera fixa, aguarda a
+ * grade refletir o filtro: pelo menos um card do fixture E nenhum outro card
+ * visível (o nome do fixture é único no catálogo). O timeout é apenas teto.
+ * Se o catálogo tiver só o produto do fixture, a condição vale antes do
+ * debounce; nesse caso o clique é protegido pela actionability do Playwright
+ * (re-tenta se o card for substituído) e pela espera da orderline abaixo.
+ * Se o catálogo passar a ter outro produto cujo nome contenha o do fixture,
+ * ajuste o filtro/locator aqui.
  * @param {import('@playwright/test').Page} page
  * @param {string} productName
  */
@@ -107,7 +117,20 @@ async function addProduct(page, productName) {
     const search = page.locator('.pos-topheader input').first();
     if (await search.isVisible().catch(() => false)) {
         await search.fill(productName);
-        await page.waitForTimeout(800); // debounce do campo de busca do core (500ms)
+        await expect
+            .poll(
+                async () => {
+                    const cards = page.locator('.product-list article.product');
+                    const total = await cards.count();
+                    if (total === 0) {
+                        return false;
+                    }
+                    const matching = await cards.filter({ hasText: productName }).count();
+                    return matching >= 1 && matching === total;
+                },
+                { timeout: UI_TIMEOUT, intervals: [100, 250, 500] }
+            )
+            .toBe(true);
     }
     const card = page.locator('article.product').filter({ hasText: productName }).first();
     await card.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
@@ -166,10 +189,18 @@ async function confirmFiscalSale(page) {
 /**
  * Preenche o popup de CPF/CNPJ e confirma. O botão "Confirmar" é o primário do
  * footer do Dialog; fica desabilitado enquanto o documento é inválido.
+ *
+ * ATENÇÃO (refino dependente de runtime): o input abaixo é genérico para
+ * qualquer Dialog do Odoo (`.modal input.form-control`). O popup fiscal
+ * (`cpf_input_popup.js`) pode evoluir para mais de um campo (ex.: seletor de
+ * tipo CPF/CNPJ) e este helper passaria a preencher o input errado. O seletor
+ * definitivo (classe/placeholder do popup fiscal) só pode ser confirmado na
+ * primeira execução em DEV — ver "O que fica pendente de runtime" no README.
  * @param {import('@playwright/test').Page} page
  * @param {string} documentDigits
  */
 async function enterConsumerDocument(page, documentDigits) {
+    // Seletor genérico por decisão consciente: refinar só após ver a modal real.
     const input = page.locator('.modal input.form-control').first();
     await input.waitFor({ state: 'visible', timeout: 30_000 });
     await input.fill(documentDigits);

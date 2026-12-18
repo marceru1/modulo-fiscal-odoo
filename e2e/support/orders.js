@@ -8,6 +8,8 @@
  * confere o pedido resultante aqui.
  */
 
+const { expect } = require('@playwright/test');
+
 const { OdooRpcError } = require('./odoo-rpc');
 const { maskDocument } = require('../config/environment');
 
@@ -32,10 +34,6 @@ const ORDER_FIELDS = [
 
 function digits(value) {
     return String(value || '').replace(/\D/g, '');
-}
-
-function sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
@@ -70,33 +68,43 @@ async function findOrderByReference(rpc, posReference, scope = {}) {
 /**
  * Espera o pedido aparecer no banco (condição observável, sem presumir por
  * espera fixa). O sync do PDV já terminou quando a tela de recibo monta; este
- * poll cobre apenas latência do commit.
+ * poll cobre apenas latência do commit. Mesmo padrão de
+ * `waitForExpectedFiscalStatus` (expect.poll), timeout como teto.
  * @param {import('./odoo-rpc').OdooRpc} rpc
  * @param {string} posReference
  * @param {{timeoutMs?: number, companyId?: number, configId?: number}} [options]
  */
 async function waitForOrder(rpc, posReference, options = {}) {
     const timeoutMs = options.timeoutMs || 30_000;
-    const deadline = Date.now() + timeoutMs;
+    const scope = { companyId: options.companyId, configId: options.configId };
+    let order = null;
     let lastError = null;
-    while (Date.now() < deadline) {
-        try {
-            const order = await findOrderByReference(rpc, posReference, {
-                companyId: options.companyId,
-                configId: options.configId,
-            });
-            if (order) {
-                return order;
-            }
-        } catch (error) {
-            lastError = error;
-        }
-        await sleep(500);
+    try {
+        await expect
+            .poll(
+                async () => {
+                    try {
+                        order = await findOrderByReference(rpc, posReference, scope);
+                        lastError = null;
+                    } catch (error) {
+                        // Mesma semântica do polling anterior: erro transitório
+                        // (commit/latência/rede) é registrado e re-tentado até o
+                        // teto; o detalhe aparece na mensagem final.
+                        lastError = error;
+                        return false;
+                    }
+                    return order !== null;
+                },
+                { timeout: timeoutMs, intervals: [500, 1_000] }
+            )
+            .toBe(true);
+    } catch {
+        throw new Error(
+            `Pedido ${posReference} não apareceu no backend em ${timeoutMs}ms.` +
+                (lastError ? ` Último erro: ${lastError.message}` : '')
+        );
     }
-    throw new Error(
-        `Pedido ${posReference} não apareceu no backend em ${timeoutMs}ms.` +
-            (lastError ? ` Último erro: ${lastError.message}` : '')
-    );
+    return order;
 }
 
 /**
