@@ -25,6 +25,8 @@ from . import nfe_config
 # Aba NF-e na página da empresa: janela para o nfe.config (fonte única).
 from . import res_company_nfe
 from . import nfe_documento
+# Item da NF-e 55 em arquivo próprio (spec §2: fronteira documento × item).
+from . import nfe_documento_linha
 # PIVOT 12/12: restauração (idempotente) dos grupos nativos dos 10 menus-raiz
 # que a gestão de acessos prendia em base.group_system.
 from . import menus_nativos
