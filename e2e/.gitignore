@@ -1,0 +1,11 @@
+# Dependências instaladas no ambiente de runtime (nunca versionar)
+node_modules/
+
+# storageState é CREDENCIAL: cookies de sessão do usuário e2e
+.auth/
+
+# Segredos locais (senha da conta e2e, snapshot do destino do middleware)
+.env
+
+# Artefatos de execução: traces, vídeos, screenshots, relatórios
+.artifacts/

@@ -1,0 +1,20 @@
+{
+  "name": "meu-modulo-fiscal-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Suíte Playwright de aceite do PDV fiscal (PDV/NFC-e) do addon meu_modulo_fiscal.",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "test": "playwright test --project=pdv",
+    "test:headed": "ODOO_E2E_HEADED=1 playwright test --project=pdv",
+    "test:auth": "playwright test --project=auth",
+    "test:list": "playwright test --list",
+    "report": "playwright show-report .artifacts/playwright-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}
