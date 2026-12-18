@@ -287,6 +287,17 @@ async function startNewOrder(page) {
 }
 
 /**
+ * Janela do number buffer do core: `barcode.max_time_between_keys_in_ms`
+ * (default 150 ms — barcodes/models/ir_http.py:13-14 e barcode_service.js:25).
+ * Fora do modo de teste, o handler descarta o lote inteiro quando mais de 2
+ * teclas chegam dentro dessa janela (number_buffer_service.js:201-228).
+ * Clicar no Numpad com esta pausa entre as teclas garante que cada uma seja
+ * aplicada individualmente (a pausa é o `delay` do próprio clique, não uma
+ * espera cega).
+ */
+const NUMPAD_KEY_GAP_MS = 200;
+
+/**
  * Digita um valor no Numpad do Odoo (componente do core). O NumberPopup e a
  * PaymentScreen não têm input: o buffer numérico é alimentado pelos botões do
  * Numpad (numpad.js → number_buffer.sendKey). Por isso clicar nos dígitos é o
@@ -294,16 +305,18 @@ async function startNewOrder(page) {
  * focado. O separador decimal varia com o locale, daí o regex.
  * @param {import('@playwright/test').Locator} scope
  * @param {string} value
+ * @param {{keyGapMs?: number}} [options] pausa entre cliques para editores que
+ *   usam o number buffer da tela (ver NUMPAD_KEY_GAP_MS)
  */
-async function pressNumpad(scope, value) {
+async function pressNumpad(scope, value, { keyGapMs = 0 } = {}) {
     const numpad = scope.locator('.numpad').first();
     await numpad.waitFor({ state: 'visible', timeout: 15_000 });
     for (const char of String(value)) {
         const name = /[0-9]/.test(char) ? char : /^[.,]$/;
-        await numpad
+        const key = numpad
             .getByRole('button', { name, exact: typeof name === 'string' })
-            .first()
-            .click();
+            .first();
+        await key.click(keyGapMs ? { delay: keyGapMs } : {});
     }
 }
 
@@ -335,6 +348,17 @@ async function applyAdjustment(page, label, amountText) {
 /**
  * Seleciona a linha de pagamento e substitui o valor pelo texto informado
  * (usado para pagar em dinheiro acima do total e gerar troco).
+ *
+ * Fluxo do core (Odoo 18.0): clicar na linha dispara `selectLine` →
+ * `selectPaymentLine` (`payment_screen.js:258-262`), que seleciona a linha e
+ * reseta o number buffer; as teclas do Numpad da PaymentScreen entram por
+ * `numberBuffer.sendKey` → `triggerAtInput` → `updateSelectedPaymentline`
+ * (`payment_screen.js:93-102, 157-197`), que aplica o buffer à linha
+ * selecionada. Como o buffer descarta lotes com mais de 2 teclas fora do modo
+ * de teste, as teclas são espaçadas por `NUMPAD_KEY_GAP_MS`. A edição só é dada
+ * como concluída quando o valor exibido na própria linha (`.payment-amount`,
+ * payment_lines.xml:13) reflete o valor pedido — condição observável, sem
+ * espera fixa.
  * @param {import('@playwright/test').Page} page
  * @param {string} amountText
  */
@@ -342,7 +366,20 @@ async function setSelectedPaymentAmount(page, amountText) {
     const line = page.locator('.payment-screen .paymentline .payment-infos').first();
     await line.waitFor({ state: 'visible', timeout: 15_000 });
     await line.click();
-    await pressNumpad(page.locator('.payment-screen'), amountText);
+    await pressNumpad(page.locator('.payment-screen'), amountText, {
+        keyGapMs: NUMPAD_KEY_GAP_MS,
+    });
+
+    const amount = page.locator('.payment-screen .paymentline .payment-amount').first();
+    await expect
+        .poll(
+            async () => {
+                const shown = await amount.innerText().catch(() => '');
+                return parseCurrencyText(shown);
+            },
+            { timeout: 15_000, intervals: [100, 250, 500] }
+        )
+        .toBeCloseTo(Number.parseFloat(String(amountText).replace(',', '.')), 2);
 }
 
 /**

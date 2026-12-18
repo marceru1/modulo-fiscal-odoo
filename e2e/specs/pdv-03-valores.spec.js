@@ -155,8 +155,13 @@ test('PDV-03 desconto fixo pequeno e troco conferem no PDV, backend e cupom', as
     await test.step('pagamento de R$ 20,00 gera troco de R$ 10,35', async () => {
         await selectPaymentMethod(page, env.paymentMethodName);
         await setSelectedPaymentAmount(page, '20.00');
-        const change = page.locator('.payment-screen .payment-status-change .amount').first();
-        await expect(change).toHaveText(/10[.,]35/);
+        // O painel de troco é o bloco `payment-status-change` do core
+        // (payment_status.xml): label "Change", traduzido para "Troco" no
+        // pt_BR.po, com o valor ao lado. Ele só existe quando a linha paga
+        // passa do total.
+        const changePanel = page.locator('.payment-screen .payment-status-change').first();
+        await changePanel.waitFor({ state: 'visible', timeout: 15_000 });
+        await expect(changePanel).toContainText(/Troco|Change/i);
         const status = await readPaymentStatus(page);
         expect(parseCurrencyText(status.changeText)).toBeCloseTo(10.35, 2);
         await validatePayment(page);
