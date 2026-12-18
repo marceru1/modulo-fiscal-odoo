@@ -150,12 +150,12 @@ browsers), a listagem acima e `node --check`.
 |---|---|---|---|
 | AUT-01 | Login pela tela normal, storageState, expiração + re-login, destino fora da allowlist interrompe sem escrever | **Implementado** | Execução duas vezes é operacional; a renovação é testada na suíte |
 | PDV-01 | Venda fiscal online com CPF e CNPJ em vendas distintas; pedido no backend com perfil de teste; cupom correspondente | **Implementado (baseline)** | Retorno fiscal/autorização no middleware é runtime; `ODOO_E2E_EXPECT_FISCAL_STATUS` ativa a exigência |
-| PDV-02 | Trocar CPF↔CNPJ, limpar documento, vender sem documento e não fiscal | Planejado | Lane 03 (sincronização core) — documento por campo ausente/limpo |
-| PDV-03 | Acréscimo, desconto fixo, zero, centavos, combinado, desconto global e reembolso | Planejado | Lane 03 — valores/arredondamento no payload e cupom |
+| PDV-02 | Trocar CPF↔CNPJ, limpar documento, vender sem documento e não fiscal | **Implementado (baseline)** | CPF→CNPJ na mesma sessão com campo anterior limpo, zero à esquerda, documento limpo e venda não fiscal; pedido é assertado antes do cupom |
+| PDV-03 | Acréscimo, desconto fixo, zero, centavos, combinado, desconto global e reembolso | **Parcial (baseline)** | Acréscimo de centavos, desconto fixo com troco e ajuste zero; item de preço zero, `pos_discount` e reembolso ficam para lane 03/04 |
 | PDV-04 | A prazo, recebimento parcial e múltiplas faturas | Planejado | Lane 03/04 — faturamento nativo |
 | PDV-05 | Offline → contingência → volta online | Planejado | Lane 04 — identidade de contingência e recibo provisório |
 | PDV-06 | Queda na confirmação, resposta perdida e duplo clique | Planejado | Lane 04 — fila persistida e retomada |
-| PDV-07 | Reload após rede, outro contexto e reimpressão | Parcial (reimpressão já coberta no PDV-01) | Lane 03/04 — estado persistido do número/série |
+| PDV-07 | Reload após rede, outro contexto e reimpressão | **Parcial (baseline)** | Reimpressão em contexto NOVO (só storageState, sem IndexedDB) pela aba Paid do TicketScreen; estado vem do backend |
 | PDV-08 | Pendentes, sangria e fechamento offline | Planejado | Lane 04 — replay de caixa |
 | PDV-09 | Upgrade com pedido histórico e pendente do bundle anterior | Planejado | Lane 03 + perfil de navegador guardado do build anterior |
 | FIS-01 | Simulador retém o POST em barreira controlável | Planejado | Lane 04/05 + simulador alcançável pelo Odoo |
@@ -203,6 +203,23 @@ HTTP bruto ou documento completo do cliente.
   ter mais de um campo (ex.: seletor de tipo CPF/CNPJ), ajustar antes de reusar
   o helper nas lanes seguintes (PDV-02 em diante). O refino é dependente de
   runtime — não foi reescrito às cegas.
+- **Confirmar o caminho do Numpad** (acréscimo/desconto e troco): o
+  NumberPopup e a PaymentScreen não têm input; os helpers clicam nos botões do
+  Numpad do core (desktop). A primeira execução deve confirmar `ui.isSmall`
+  falso no viewport padrão e o texto do separador decimal.
+- **Confirmar a aba Paid e a busca do TicketScreen** em contexto novo
+  (PDV-07): o helper seleciona o filtro SYNCED, digita a referência e pressiona
+  Enter. Se a lista paginar/ordenar de outra forma na base real, ajustar o
+  recorte (o pedido recém-criado deve estar na primeira página).
+- **Confirmar se o recibo fiscal bloqueia com o middleware parado.** O PDV-02
+  verifica pedido pago + documento ANTES do cupom; se a tela de recibo não
+  abrir depois dos 15s de `_awaitFiscalReturn` + timeout do webhook, o achado
+  fica registrado pela falha do passo de cupom e pelo pedido anotado.
+- **Documentos com zero à esquerda passam pela SEFAZ?** Se
+  `ODOO_E2E_EXPECT_FISCAL_STATUS=autorizado` for usado, confirmar que o
+  middleware de homologação aceita os documentos sintéticos
+  `01234567890`/`01234567000195` (válidos por módulo 11, sem cliente
+  provisionado).
 
 ## Decisões desta lane
 
@@ -223,3 +240,26 @@ HTTP bruto ou documento completo do cliente.
 - **Erro do runner sanitizado na evidência.** O campo `error` do
   `e2e-evidence.*` passa por máscara de CPF/CNPJ e remoção de URL/header de
   sessão antes de ser gravado, limitado a uma linha.
+- **Locators user-facing primeiro.** Botões/itens nativos usam
+  `getByRole`/`getByPlaceholder` (ex.: Sim/Não, Print Receipt, Search
+  Orders...). CSS ancorado no source do core aparece só onde o componente Owl
+  não publica ARIA (cards de meio de pagamento, `.total`, Numpad, filtro do
+  TicketScreen) — sempre com o arquivo de origem citado no comentário.
+- **PDV-02 tem documentos sintéticos próprios.** `ODOO_E2E_CPF_LEADING_ZERO` e
+  `ODOO_E2E_CNPJ_LEADING_ZERO` (padrões válidos iniciados por `0`) provam que o
+  zero à esquerda sobrevive ao popup → sync → ORM. Não são clientes
+  provisionados; a limpeza opt-in inclui esses documentos no domínio fechado.
+- **Pedido assertado antes do cupom nos cenários fiscais.** O PDV-02 espera o
+  pedido pago no backend por documento + janela de criação antes de aguardar a
+  tela de recibo. Com middleware parado, a evidência da venda/ pedido pago
+  fica registrada mesmo se a tela bloquear — hipótese a confirmar em DEV.
+- **Reimpressão só na aba Paid.** O TicketScreen abre no filtro de ordens
+  ativas; pedidos finalizados vêm de `search_paid_order_ids` quando o filtro
+  SYNCED ("Paid") é escolhido. O helper seleciona esse filtro e busca pelo
+  número do pedido, sem espera fixa.
+- **PDV-07 usa contexto de navegador novo.** O contexto original é fechado e o
+  novo recebe apenas o `storageState`; sem IndexedDB/sessionStorage, a
+  reimpressão prova que os dados vêm do backend.
+- **Contexto QA do projeto.** `e2e/.agents/qa-project-context.md` registra
+  stack, ambientes, riscos, metas e convenções no formato da skill
+  `qa-project-context` (skill `playwright-automation` do repo qa-skills).
