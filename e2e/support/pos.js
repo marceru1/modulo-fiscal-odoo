@@ -190,13 +190,19 @@ async function payAndValidate(page, paymentMethodName) {
  * SelectionPopup do core). Os itens são `button` (selection_popup.xml), então o
  * locator é por papel + nome acessível — o rótulo é traduzido (Sim/Yes,
  * Não/No) conforme o idioma da sessão.
+ *
+ * ATENÇÃO: o nome acessível do botão carrega o GLIFO do ícone (fonte de ícone
+ * via CSS ::before, char da Private Use Area) antes do texto — o snapshot de
+ * runtime mostra `button "Sim "`/`" Acréscimo"`. Um regex ancorado em `\s*`
+ * não casa com o glifo; por isso as bordas usam `[\s\W]*` (espaço OU qualquer
+ * non-word char, o que inclui o PUA). Mesmo padrão em toda a suíte.
  * @param {import('@playwright/test').Page} page
  * @param {boolean} emitFiscal true = Sim (emite NFC-e); false = Não
  */
 async function confirmSale(page, emitFiscal) {
     const dialog = page.locator('.modal').first();
     await dialog.waitFor({ state: 'visible', timeout: 30_000 });
-    const label = emitFiscal ? /^\s*(Sim|Yes)\s*$/i : /^\s*(Não|No)\s*$/i;
+    const label = emitFiscal ? /^[\s\W]*(Sim|Yes)[\s\W]*$/i : /^[\s\W]*(Não|No)[\s\W]*$/i;
     const option = dialog.getByRole('button', { name: label }).first();
     await option.waitFor({ state: 'visible', timeout: 30_000 });
     await option.click();
@@ -262,7 +268,7 @@ async function confirmConsumerDocumentEmpty(page) {
 async function startNewOrder(page) {
     const newOrder = page
         .locator('.receipt-screen')
-        .getByRole('button', { name: /^\s*New Order\s*$/i })
+        .getByRole('button', { name: /^[\s\W]*New Order[\s\W]*$/i })
         .first();
     await newOrder.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
     await newOrder.click();
@@ -299,13 +305,16 @@ async function pressNumpad(scope, value) {
  * @param {string} amountText valor exibido no popup (ex.: "0.35")
  */
 async function applyAdjustment(page, label, amountText) {
-    const button = page.getByRole('button', { name: new RegExp(`^\\s*${label}`, 'i') }).first();
+    // Glifo do ícone no nome acessível antes do texto (ver confirmSale).
+    const button = page
+        .getByRole('button', { name: new RegExp(`^[\\s\\W]*${label}`, 'i') })
+        .first();
     await button.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
     await button.click();
     const dialog = page.locator('.modal').first();
     await dialog.waitFor({ state: 'visible', timeout: 15_000 });
     await pressNumpad(dialog, amountText);
-    await dialog.getByRole('button', { name: /^(Ok|Confirmar)$/i }).first().click();
+    await dialog.getByRole('button', { name: /^[\s\W]*(Ok|Confirmar)[\s\W]*$/i }).first().click();
     await dialog.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => {});
 }
 
