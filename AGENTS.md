@@ -60,13 +60,12 @@ my_addons/
 
 ## Entry Point
 
-O Hermes é o orchestrador. O usuário descreve o que quer e o Hermes decide:
+O Hermes coordena pelo Orca e usa a skill `odoo-fiscal-workflow` para despachar e receber resultados. O fluxo padrão usa o mesmo checkout para as etapas locais.
 
-1. **Feature nova ou fix complexo** (grill + spec + tickets + code + review) → registra a pendência no report final (tracking é manual — caderno do Marcelo; **kanban digital APOSENTADO em 17/10**, cards arquivados; não criar task/card em lugar nenhum), faz pre-grill de 3 perguntas basicas com o usuario, monta o prompt completo, e splita o terminal do agy no Orca (regra de ouro: **o Hermes executa `orca terminal ...` diretamente — o usuario nunca roda comando**)
-2. **"o que tem de pendente?"** → o Hermes lista o que há em aberto: ticket files de `.agents/tickets/` com status != done/cancelled + pendências do último report (NÃO há backlog digital; caderno do Marcelo é o tracking). Escolhida → pre-grill → splita o terminal do agy (mesmo workspace)
-3. **Paralelo (2+ features)** → worktree do Orca pra cada feature (`orca worktree create --name <slug> --base-branch dev`) + terminal do agy em cada uma
-4. **Fix rápido** (uma linha, um import) → pane curta do Claude Code (`rtk ollama launch claude --model deepseek-v4.1-flash:cloud`, prompt em arquivo, MODO INTERATIVO, sem grill/pipeline) — Hermes só orquestra, nunca edita código; exceção: co-piloto mãos-na-massa ("aplica aí")
-5. **Pergunta** (status, dúvida, explicação) → responde direto
+1. **Feature ou fix complexo.** O próprio Hermes faz o grill, consolida a spec e quebra em tickets. Use as regras de `fiscal-planner` e `fiscal-taskbreaker` abaixo. Quando houver pedido explícito de usar `agy`, ele pode apoiar o planejamento.
+2. **Pendências.** Liste os tickets de `.agents/tickets/` cujo status está em aberto e as pendências dos relatórios recentes. O caderno do Marcelo é o backlog.
+3. **Fix rápido.** O Hermes prepara um briefing curto com escopo, teste e aceite e despacha o coder supervisionado. A revisão vem pelo mesmo fluxo.
+4. **Features paralelas.** Use worktrees separadas a partir de `dev` quando houver duas ou mais features simultâneas. Cada feature tem seu checkout e seu Run.
 
 ### Tracking de tasks (Kanban digital APOSENTADO em 17/10)
 
@@ -96,107 +95,30 @@ Vault: `/Users/marceloC/Library/Mobile Documents/iCloud~md~obsidian/Documents/br
 - Antes de propor código novo: ler o Mapa do Módulo e conferir o que já existe (reuso).
 - Segredos nunca no vault nem nos relatórios.
 
-### Pre-grill (antes de abrir o agy)
+### Planejamento
 
-O Hermes faz 3 perguntas rapidas pra montar o prompt com contexto maximo:
+O Hermes consulta o AI Memory e a nota do projeto antes do grill. Confere componentes reaproveitáveis, decisões anteriores, casos de borda e como provar o aceite. Resolve as decisões abertas com Marcelo. Quando a mudança pedir, registra spec e ADRs em `.agents/specs/<slug>.md` e tickets em `.agents/tickets/<slug>/`. Usa as regras de fase abaixo mesmo quando a skill específica de planner está indisponível. Fix pequeno pode seguir com o critério de aceite em um briefing curto.
 
-1. O que exatamente a feature deve fazer? (uma frase)
-2. Quais modelos/telas do Odoo sao afetados? (ex: pos.order, receibo, fechamento)
-3. Tem que funcionar em contingencia/offline?
+## Workflow no Orca
 
-**Vault pass (SEMPRE, antes de montar o prompt):** o Hermes lê o Mapa do Modulo / nota de feature no vault e embute no prompt: componentes existentes pra REUSE, ADRs anteriores da area, pitfalls conhecidos e features ja tentadas/revertidas (propor re-grill v2). O prompt abre com "antes de grillar, leia o vault: <paths>" — e a skill `fiscal-planner` manda o mesmo na Phase 0.
+**Validação em worktree.** Faça código, revisão, validações estáticas e testes independentes de Odoo e PostgreSQL. Não inicie nem reinicie o servidor, não rode `odoo-bin` (incluindo shell, upgrade e suíte) e não crie ou clone bancos durante o trabalho na worktree. Registre a validação de runtime como pendente. Depois da integração em `dev`, o teste manual acontece na pasta principal, quando Marcelo pedir. Se houver dúvida sobre uma exceção, pergunte antes de agir.
 
-Com as respostas, o Hermes:
-1. Registra a pendência no report (caderno do Marcelo) — sem kanban digital
-2. Monta o prompt completo pro agy com a skill certa + contexto (vault pass incluido) + encadeamento de fases
+**Entrada executável.** Carregue `odoo-fiscal-workflow` no Hermes. Se o cliente não a listar, leia `~/.hermes/skills/software-development/odoo-fiscal-workflow/SKILL.md`. Ela define o Run, as Tasks, o launcher e o protocolo de conclusão. Os registros operacionais do Orca dão sequência aos workers. O backlog e seus tickets continuam no caderno e em `.agents/tickets/`.
 
-### Comando base pra splittar terminal do agy no Orca (o Hermes executa)
+1. **Hermes prepara o checkout.** Confirme status, caminho, branch e SHA base. Crie `feat/<slug>` a partir de `dev` conforme o fluxo Git atual. Abra um Run do Orca e uma Task de implementação. Inclua o SHA atual no briefing e despache o coder com `dispatch-worker.sh coder`. Em terminal, o worker abre à direita (`--direction vertical`) no mesmo workspace.
+2. **Coder implementa.** Use `fiscal-coder` com DeepSeek V4.1 Flash. Atualize o status dos tickets, faça o `converge` anexando trabalho restante ao fim da lista, faça commits locais da mudança e escreva `.agents/code-reports/<slug>.md`. Rode as validações sem Odoo e sem banco pertinentes ao diff, incluindo os testes Node relevantes. Registre separadamente o que depende de validar em DEV. Ao terminar, envie `worker_done` com `READY` e o SHA, os testes e o relatório, ou `BLOCKED` com a causa. As permissões de escrita seguem o modo interativo.
+3. **Hermes recebe o evento.** Após o dispatch, encerre o turno e deixe o Orca acordar o coordenador com o resultado. Consuma o wake com `orca orchestration check` quando solicitado. Um `READY` só libera review depois de conferir o dispatch, o relatório e o SHA sobre o checkout. Abra Task própria e despache `dispatch-worker.sh reviewer` no SHA entregue.
+4. **Reviewer avalia.** Use as regras de `fiscal-reviewer` abaixo com Kimi K2.7 Code em uma sessão nova. Confira o diff entre a base fixada e o SHA entregue. Salve o relatório em `.agents/reviews/` e envie `worker_done` com `APPROVE`, `REQUEST CHANGES` ou `BLOCKED`, mais o SHA, a evidência e os achados. `REQUEST CHANGES` com review concluído tem `--outcome succeeded` no Orca.
+5. **Hermes fecha a rodada.** Em `REQUEST CHANGES`, despache imediatamente a correção para o coder no mesmo Run, checkout e branch, com o relatório do Kimi e os testes a repetir. Ao receber `READY` com o novo SHA, abra revisão nova. Em `APPROVE`, confirme o SHA e apresente os resultados e o aceite necessário. Em `BLOCKED` ou perda do worker, diagnostique o dispatch antes de decidir a retomada. O usuário participa das aprovações e do aceite, enquanto o Orca encaminha os resultados das etapas.
 
-```bash
-orca terminal split --terminal <handle-do-hermes> --direction horizontal \
-  --command "<launcher com o prompt montado>" --json
-```
-
-`split` não aceita `--focus` (só `terminal create`); o prompt longo nunca vai inline (quebra no shell) — vai num arquivo lido por um launcher (ver `run-agent.sh` na skill `odoo-fiscal-workflow`). Esperar o TUI (`orca terminal wait --for tui-idle`) e ler o pane antes de assumir que subiu.
-
-O Hermes monta o prompt com:
-- A skill certa (`fiscal-planner`, `fiscal-coder`, `fiscal-reviewer`)
-- A descrição da feature que o usuário passou
-- Instrução pra encadear fases no mesmo terminal quando fizer sentido (planner → taskbreaker)
-
-## Workflow (tracking no caderno + Git + Orca)
-
-```
-PEDIDO → SPEC/TICKETS → CÓDIGO → REVISÃO → TESTE PDV → FECHADO
-```
-
-**A FAZER:**
-
-1. **Hermes splita o terminal do planner** (o Hermes executa; o usuário não roda nada):
-
-```bash
-orca terminal split --terminal <handle-do-hermes> --direction horizontal \
-  --command "<launcher: agy --model claude-sonnet-4-6 com o prompt em arquivo>" --json
-```
-
-O agy abre no workspace, carrega AGENTS.md automático, e inicia o grill. Ao final: spec em `.agents/specs/<feature>.md` + ADRs + título da feature (pro report/caderno).
-
-2. **Encadear o taskbreaker** — instrução no MESMO prompt inicial (não abrir nova pane):
-
-```
-Apos a spec ficar pronta, carrega a skill fiscal-taskbreaker e quebra a spec em tickets.
-```
-
-3. Registra no report o título + checklist dos tickets (o Marcelo anota no caderno) — sem kanban digital
-
-**EM ANDAMENTO:**
-
-1. **Hermes cria a branch da feature no main tree** (default = split no MESMO workspace; worktree SÓ pra 2+ features em paralelo):
-
-```bash
-cd /Users/marceloC/Desktop/odoo-18.0/my_addons
-git status   # tem que estar limpo
-git checkout -b feat/<feature-slug>   # a partir de dev
-```
-
-Todas as panes (planner, coder, reviewer) enxergam o mesmo checkout — spec/tickets/código/relatórios visíveis na hora, sem cópia de artefato.
-
-2. **Hermes splita o terminal do coder** (com prompt ja embutido via launcher):
-
-```bash
-orca terminal split --terminal <handle-do-hermes> --direction horizontal \
-  --command "bash <scratch>/run-agent.sh <scratch>/prompt-<feature-slug>.txt deepseek-v4.1-flash:cloud" --json
-```
-
-O Claude Code abre no mesmo workspace com DeepSeek v4.1 em MODO INTERATIVO — o prompt ja vem enviado, e o usuario aceita as permissoes de escrita manualmente no terminal (y/Enter). Implementa tickets com TDD, atualiza o `**Status:**` de cada ticket ao concluir, roda o **converge** (append-only — anexa trabalho restante, nunca reescreve), commita local por ticket, e gera relatorio em `.agents/code-reports/<feature-slug>.md` pra ser passado pro reviewer. Para validar Python, roda a suite local (skill `odoo18-local-verify` — o Odoo RODA no Mac). Sub-skills `source-driven-development` e `doubt-driven-development` disparam automatic.
-
-3. Push + PR (`feat/<feature-slug>` → dev) — **somente depois do teste manual** e quando o usuario pedir
-
-4. **Hermes splita o terminal do reviewer** (com prompt ja embutido via launcher):
-
-```bash
-orca terminal split --terminal <handle-do-hermes> --direction horizontal \
-  --command "bash <scratch>/run-agent.sh <scratch>/prompt-review-<feature-slug>.txt kimi-k2.7-code:cloud" --json
-```
-
-O Claude Code abre com Kimi K2.7 em MODO INTERATIVO — o prompt ja vem enviado, e o usuario aceita as permissoes manualmente. Le o relatorio do coder, revisa o diff nos 5 eixos, e salva o relatorio. Sub-skill `code-simplification` dispara se achar smell.
-
-5. Se reviewer achar problemas → corrige no mesmo terminal do coder, commita (push/PR so quando o usuario pedir)
-
-6. **Limpar quando concluir** (apos merge): deletar a branch `feat/<feature-slug>` (local + remota). Se rodou em worktree (modo paralelo): `orca worktree rm --worktree path:<worktree-path> --force`
+**Aceite e entrega.** Marcelo decide quando integrar a feature em `dev`. Com a mudança no checkout principal, ele pede ou realiza o teste manual no PDV conforme o diff, incluindo venda, recibo e offline quando aplicável. Push, PR, merge e limpeza exigem a autorização prevista para cada etapa.
 
 ### Ver worktrees ativas
 
 ```bash
-orca worktree ps              # resumo compacto
-orca worktree list --json     # detalhado
+orca worktree ps
+orca worktree list --json
 ```
-
-**REVISÃO (gate):** falhar volta pra codificação; passar segue pra teste PDV.
-
-**TESTE:** manual no PDV — venda, recibo, offline/contingência, log middleware. Se falhar, usar sub-skill `debugging-and-error-recovery`.
-
-**CONCLUÍDO:** apos o teste manual OK, push/PR quando o usuario pedir (feat/<slug> → dev) ou merge local direto na dev; deleta branches, volta pra dev.
 
 ### Ver diffs no Orca
 
@@ -222,7 +144,7 @@ orca terminal read --terminal <handle>   # ler output de um terminal
 | Status do ticket | O coder marca `status:` no frontmatter ao concluir (todo/in-progress/review/testing/done/cancelled) |
 | Só "concluído" | Depois do teste manual OK e merge na dev (PR so quando o usuário pedir) |
 | Branch da feature | Hermes cria `feat/<slug>` a partir de dev ANTES do split do coder (no paralelo o Orca nomeia `<slug>`) |
-| Coder nunca pusha | Commita local; push/PR so quando o usuário pedir e o teste manual passar |
+| Coder nunca pusha | Commita local. Marcelo decide quando publicar ou integrar em `dev` para o teste manual. |
 
 ---
 
