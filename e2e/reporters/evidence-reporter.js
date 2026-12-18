@@ -14,6 +14,39 @@ const path = require('node:path');
 
 const { E2E_ROOT, loadEnvironment, maskDocument } = require('../config/environment');
 
+const ERROR_MAX_LENGTH = 300;
+
+// Documento formatado ou só dígitos, CPF (11) ou CNPJ (14). O CNPJ vem antes
+// para o alternador não casar os 11 primeiros dígitos de um CNPJ.
+const DOCUMENT_IN_TEXT = /(?<!\d)(?:\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})(?!\d)/g;
+const URL_IN_TEXT = /\b(?:https?|ftp):\/\/\S+/gi;
+const SECRET_HEADER_IN_TEXT =
+    /\b(cookie|set-cookie|authorization|proxy-authorization|x-webhook-token|x-csrf-token|session_id|access_token|refresh_token|token|password|passwd|secret|api[_-]?key)\b\s*[:=]\s*(?:(?:bearer|basic|digest|token)\s+)?[^\s,;]+/gi;
+
+/**
+ * Reduz o erro do Playwright a uma linha sanitizada: sem URL (pode carregar
+ * query/credencial), sem header de sessão e com CPF/CNPJ mascarados pelo mesmo
+ * helper da evidência. A mensagem bruta do runner pode imprimir o locator (com
+ * documento) e o corpo do cupom; nada disso deve chegar a e2e-evidence.*.
+ * @param {unknown} error
+ * @returns {string|null}
+ */
+function sanitizeErrorText(error) {
+    const firstLine = String((error && error.message) || error || '')
+        .split('\n')[0]
+        .trim();
+    if (!firstLine) {
+        return null;
+    }
+    const sanitized = firstLine
+        .replace(URL_IN_TEXT, '<url>')
+        .replace(SECRET_HEADER_IN_TEXT, '$1=<removido>')
+        .replace(DOCUMENT_IN_TEXT, (match) => maskDocument(match));
+    return sanitized.length > ERROR_MAX_LENGTH
+        ? `${sanitized.slice(0, ERROR_MAX_LENGTH)}…`
+        : sanitized;
+}
+
 function gitValue(args) {
     try {
         return execFileSync('git', args, { cwd: E2E_ROOT, encoding: 'utf8' }).trim();
@@ -86,7 +119,7 @@ class EvidenceReporter {
             durationMs: result.duration,
             retry: result.retry,
             orders: parseOrderAnnotations(test),
-            error: result.error ? String(result.error.message || result.error).split('\n')[0] : null,
+            error: sanitizeErrorText(result.error),
         });
     }
 
