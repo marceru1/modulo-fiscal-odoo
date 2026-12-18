@@ -181,10 +181,31 @@ test('PDV-03 desconto fixo pequeno e troco conferem no PDV, backend e cupom', as
     expect(order.x_confirmacao_venda).toBe(false);
     expect(order.x_discount_value).toBeCloseTo(0.35, 2);
     expect(order.amount_total).toBeCloseTo(9.65, 2);
-    expect(order.amount_paid).toBeCloseTo(20.0, 2);
+    // REPRESENTAÇÃO DO BASELINE (pré-migração): o core grava o troco como uma
+    // linha de pagamento NEGATIVA. A venda do run 6 gravou +20,00 e -10,35 em
+    // "E2E Dinheiro", com amount_paid líquido de 9,65 e amount_return de
+    // 10,35 — a soma das linhas é o valor devido (20,00 - 10,35 = 9,65). A
+    // migração para o core (lane 03) pode mudar a FORMA; o que precisa ser
+    // preservado é a concordância total/troco/saldo que a spec do PDV-03
+    // exige (por isso o assert da soma também).
+    expect(order.amount_paid).toBeCloseTo(9.65, 2);
     expect(order.amount_return).toBeCloseTo(10.35, 2);
-    expect(payments.length).toBe(1);
-    expect(payments[0].amount).toBeCloseTo(20.0, 2);
+    expect(payments).toHaveLength(2);
+    const linesByAmount = payments
+        .map((payment) => ({
+            amount: Number(payment.amount),
+            method: payment.payment_method_id ? payment.payment_method_id[1] : null,
+        }))
+        .sort((a, b) => a.amount - b.amount);
+    expect(linesByAmount[0].amount).toBeCloseTo(-10.35, 2);
+    expect(linesByAmount[1].amount).toBeCloseTo(20.0, 2);
+    for (const line of linesByAmount) {
+        expect(line.method).toBe(env.paymentMethodName);
+    }
+    expect(linesByAmount[0].amount + linesByAmount[1].amount).toBeCloseTo(
+        order.amount_total,
+        2
+    );
     annotateOrder(order, inspection, payments);
 });
 
