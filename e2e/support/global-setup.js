@@ -74,8 +74,9 @@ module.exports = async function globalSetup() {
             'snapshot do middleware dentro da allowlist e da janela de validade',
             'usuário interno, empresa e grupos mínimos',
             'empresa BR/BRL, homologação e dados fiscais mínimos',
-            'caixa serial com cash control e meio de pagamento em dinheiro',
+            'caixa serial com cash control, meio em dinheiro e meio a prazo (pay_later)',
             'produto fiscal e clientes sintéticos',
+            'parceiros da conta a prazo com limite coerente com o cenário (dentro, zero e excedido)',
         ],
     };
     const file = path.join(env.evidenceDir, 'preflight.json');

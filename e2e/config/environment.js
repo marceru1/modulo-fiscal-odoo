@@ -36,6 +36,9 @@ const DEFAULTS = {
     ODOO_E2E_POS_CONFIG: 'E2E Playwright Caixa',
     ODOO_E2E_PRODUCT_REF: 'E2E-NFCE-01',
     ODOO_E2E_PAYMENT_METHOD: 'E2E Dinheiro',
+    // Meio `pay_later` do caixa (PDV-08). O tipo não é gravado: o core o
+    // deriva de journal_id vazio.
+    ODOO_E2E_PAYMENT_METHOD_PRAZO: 'E2E A Prazo',
     ODOO_E2E_CPF: '52998224725',
     ODOO_E2E_CNPJ: '11222333000181',
     // Documentos com zero à esquerda (PDV-02). Não pertencem aos clientes
@@ -422,6 +425,7 @@ function loadEnvironment(options = {}) {
         posConfigName: String(raw.ODOO_E2E_POS_CONFIG).trim(),
         productRef: String(raw.ODOO_E2E_PRODUCT_REF).trim(),
         paymentMethodName: String(raw.ODOO_E2E_PAYMENT_METHOD).trim(),
+        prazoPaymentMethodName: String(raw.ODOO_E2E_PAYMENT_METHOD_PRAZO).trim(),
         cpf,
         cnpj,
         cpfLeadingZero,
@@ -460,6 +464,7 @@ function describeEnvironment(env) {
         posConfig: env.posConfigName,
         productRef: env.productRef,
         paymentMethod: env.paymentMethodName,
+        prazoPaymentMethod: env.prazoPaymentMethodName,
         middlewareHost: new URL(env.middlewareUrl).host,
         provisionedAt: env.provisionedAt,
         maxProvisionAgeMinutes: env.maxProvisionAgeMinutes,

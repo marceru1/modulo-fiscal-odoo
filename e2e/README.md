@@ -7,11 +7,14 @@ feature `pdv-odoo18-sync-nfce-assincrona`.
 
 ## Estado desta entrega
 
-- **Escrito e validado estaticamente na worktree:** `AUT-01` e `PDV-01`
-  (CPF e CNPJ em vendas distintas), provisionamento idempotente, preflight,
+- **Escrito e validado estaticamente na worktree:** `AUT-01`, `PDV-01`
+  (CPF e CNPJ em vendas distintas), `PDV-08a`/`PDV-08b` (conta a prazo:
+  dentro do limite e bloqueio), provisionamento idempotente, preflight,
   reporter de evidência.
-- **Execução = runtime em DEV/homologação, pendente.** A worktree não sobe
-  Odoo, não sobe Postgres, não roda `odoo-bin` e não baixa navegador.
+- **Execução runtime:** a suíte não sobe Odoo nem Postgres; a bateria local
+  desta lane rodou contra o DEV já em execução, com o provisionamento aplicado
+  no shell do Odoo. O aceite manual no PDV continua operacional e pendente
+  quando o ambiente/diff exigir.
 - **PDV-02..09 / FIS-01..05 / NFE-01** estão na matriz abaixo como planejados,
   com a lane/dependência que falta.
 - O middleware real (ou simulador) e o retorno fiscal dependem do ambiente de
@@ -71,10 +74,16 @@ O script é idempotente e garante:
 - senha longa gerada na primeira execução, gravada em arquivo **0600 fora do
   repo** (`~/.config/odoo-e2e/pdv.env` por padrão);
 - diário de caixa + contas de diferença de caixa + meio de pagamento dinheiro;
+- meio de pagamento **A Prazo** (`E2E A Prazo`): `pay_later` sem diário — o
+  core deriva o tipo de `journal_id` vazio
+  (`addons/point_of_sale/models/pos_payment_method.py:103-110`);
 - caixa `E2E Playwright Caixa` com cash control, impressão automática
-  desligada;
+  desligada e os dois meios (`E2E Dinheiro` + `E2E A Prazo`);
 - produto fiscal `E2E-NFCE-01` (NCM/CFOP/ICMS/PIS/COFINS) e clientes
   sintéticos `E2E-CPF` / `E2E-CNPJ` com documentos válidos;
+- parceiros da conta a prazo: `E2E-PRAZO` (limite `ODOO_E2E_PRAZO_LIMIT`,
+  padrão 100,00), `E2E-PRAZO-ZERADO` (limite 0) e `E2E-PRAZO-EXCEDIDO`
+  (limite abaixo do preço do produto, para bloqueio determinístico);
 - snapshot `ODOO_E2E_MIDDLEWARE_URL` + `ODOO_E2E_PROVISIONED_AT`.
 
 **Rotação de senha:** rode de novo com `ODOO_E2E_ROTATE_PASSWORD=1`; o arquivo
@@ -100,8 +109,13 @@ O preflight (global setup) confere, **antes de qualquer venda**:
 - usuário interno, empresa e grupos mínimos;
 - empresa BR/BRL, `x_ambiente_fiscal=homologacao` (produção exige
   `ODOO_E2E_ALLOW_PRODUCTION=1` explícito) e dados fiscais mínimos;
-- caixa serial, cash control, meio de pagamento dinheiro no caixa;
+- caixa serial, cash control, meio de pagamento dinheiro e meio a prazo
+  (`pay_later`, sem diário) no caixa;
 - produto fiscal e clientes sintéticos;
+- parceiros da conta a prazo com limite coerente com o cenário (com folga,
+  zerado e abaixo do preço do produto) e saldo do `E2E-PRAZO` dentro do
+  limite — o preflight falha antes da venda se execuções anteriores
+  consumiram o limite;
 - destino do middleware contra a allowlist e a janela de validade do snapshot.
 
 Qualquer falha aborta a suíte **sem criar venda**.
@@ -152,7 +166,7 @@ browsers), a listagem acima e `node --check`.
 | PDV-01 | Venda fiscal online com CPF e CNPJ em vendas distintas; pedido no backend com perfil de teste; cupom correspondente | **Implementado (baseline)** | Retorno fiscal/autorização no middleware é runtime; `ODOO_E2E_EXPECT_FISCAL_STATUS` ativa a exigência |
 | PDV-02 | Trocar CPF↔CNPJ, limpar documento, vender sem documento e não fiscal | **Implementado (baseline)** | CPF→CNPJ na mesma sessão com campo anterior limpo, zero à esquerda, documento limpo e venda não fiscal; pedido é assertado antes do cupom |
 | PDV-03 | Acréscimo, desconto fixo, zero, centavos, combinado, desconto global e reembolso | **Parcial (baseline)** | Acréscimo de centavos, desconto fixo com troco e ajuste zero; item de preço zero, `pos_discount` e reembolso ficam para lane 03/04 |
-| PDV-04 | A prazo, recebimento parcial e múltiplas faturas | Planejado | Lane 03/04 — faturamento nativo |
+| PDV-04 | A prazo, recebimento parcial e múltiplas faturas | **Parcial (baseline)** | `PDV-08a` (dentro do limite, fatura/movimentações/saldo) e `PDV-08b` (limite excedido/zero) cobrem a fatia a prazo; recebimento parcial e múltiplas faturas seguem pendentes |
 | PDV-05 | Offline → contingência → volta online | Planejado | Lane 04 — identidade de contingência e recibo provisório |
 | PDV-06 | Queda na confirmação, resposta perdida e duplo clique | Planejado | Lane 04 — fila persistida e retomada |
 | PDV-07 | Reload após rede, outro contexto e reimpressão | **Parcial (baseline)** | Reimpressão em contexto NOVO (só storageState, sem IndexedDB) pela aba Paid do TicketScreen; estado vem do backend |
@@ -164,6 +178,11 @@ browsers), a listagem acima e `node --check`.
 | FIS-04 | Autorização rápida, pendência, rejeição, callbacks duplicados | Planejado | Lane 04 — recibo definitivo e impressão |
 | FIS-05 | Dois caixas/empresas, acesso indevido | Planejado | Lane 04 — segunda empresa/contas |
 | NFE-01 | Transferência → validar → emitir → consultar/DANFE (NF-e 55) | Fora desta lane | Feature/refatoração de NF-e 55 (lane 02 e suíte própria) |
+
+> **Numeração:** os IDs `PDV-08a`/`PDV-08b` vêm do brief da lane 08 (conta a
+> prazo) e são a fatia a prazo do cenário **PDV-04** desta matriz. Eles não
+> substituem o `PDV-08` da tabela (pendentes/sangria/fechamento offline), que
+> continua planejado para a lane 04.
 
 ## Evidência esperada
 
@@ -220,6 +239,24 @@ HTTP bruto ou documento completo do cliente.
   middleware de homologação aceita os documentos sintéticos
   `01234567890`/`01234567000195` (válidos por módulo 11, sem cliente
   provisionado).
+- **Ordem dos patches do PDV (confirmada no run local):** o popup fiscal
+  ("Deseja confirmar a venda?") pergunta ANTES da checagem de limite; a ordem
+  efetiva das camadas de `validateOrder` não segue a ordem do manifesto.
+  O PDV-08b responde "Não" (não fiscal) e só então espera o aviso de limite; a
+  venda continua barrada e sem pedido no backend.
+- **PDV-08c (corte em centavos) fica pendente de runtime.** Reproduzir o
+  bloqueio de poeira de float exige um contato com dívida 22,99 e limite 23,00
+  (commits 66e516f/2fe2406). O provisionamento não apaga débito real, então não
+  há como montar esse saldo de forma idempotente pelo e2e; a fronteira está
+  coberta pelo helper puro nos testes Node
+  (`meu_modulo_fiscal/tests/test_auto_invoice_pay_later.js`, casos de
+  arredondamento em centavos).
+- **Saldo acumulado do `E2E-PRAZO` entre execuções.** Cada PDV-08a bem-sucedido
+  posta uma fatura de R$ 10,00 no contato e o provisionamento não a apaga (é
+  dado contábil real). O limite padrão (R$ 100,00) absorve várias execuções;
+  quando o saldo consumir a folga, o preflight para antes da venda com
+  `PRAZO_LIMIT_EXHAUSTED` e instrui a aumentar `ODOO_E2E_PRAZO_LIMIT` (e rodar o
+  provisionamento) ou usar um parceiro sem histórico.
 
 ## Decisões desta lane
 
