@@ -24,6 +24,8 @@ from . import stock_picking
 from . import nfe_config
 # Aba NF-e na página da empresa: janela para o nfe.config (fonte única).
 from . import res_company_nfe
+# Consulta/reuso do DANFE (mixin abstrato herdado por nfe.documento) — spec §2.
+from . import nfe_documento_danfe
 from . import nfe_documento
 # Item da NF-e 55 em arquivo próprio (spec §2: fronteira documento × item).
 from . import nfe_documento_linha
