@@ -57,7 +57,9 @@ odoo-bin shell -d odoo_e2e --no-http < e2e/provisioning/provision_e2e.py
 
 O destino do arquivo de execução/segredo pode ser trocado por
 `ODOO_E2E_ENV_FILE` (ex.: apontar direto para um `e2e/.env` gitignored); o
-arquivo é sempre gravado com permissão 0600.
+arquivo é sempre gravado com permissão 0600 e a reescrita **preserva** chaves
+não gerenciadas pelo script (allowlists e opções do runner) e a senha anterior
+quando não houve rotação.
 
 Sem `ODOO_E2E_PROVISION=1` o script é **dry-run** e só relata o que faria.
 
@@ -138,7 +140,9 @@ browsers), a listagem acima e `node --check`.
 - Se a sessão expirar, o helper refaz o login e regrava o arquivo (AUT-01).
 - O global setup recusa storageState dentro do repo fora de `e2e/.auth/`.
 - Traces/vídeos/screenshots de falha não são publicados neste repositório; o
-  reporter de evidência inclui apenas dados sanitizados.
+  reporter de evidência inclui apenas dados sanitizados. Trace e vídeo ficam
+  **desligados por padrão** (`ODOO_E2E_TRACE=1`/`ODOO_E2E_VIDEO=1` habilitam);
+  como podem conter cookie de sessão e cupom, sanitize antes de compartilhar.
 
 ## Matriz planejada
 

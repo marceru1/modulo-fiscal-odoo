@@ -34,7 +34,7 @@ const test = base.test.extend({
                 const { OdooRpc } = require('./odoo-rpc');
                 const rpc = new OdooRpc(env);
                 await rpc.authenticate();
-                cleanup = await cleanupPreviousOrders(rpc, env, inspection, new Date().toISOString());
+                cleanup = await cleanupPreviousOrders(rpc, env, inspection, new Date().toISOString().slice(0, 19).replace('T', ' '));
                 // eslint-disable-next-line no-console
                 console.log(
                     `[e2e] limpeza opt-in: ${cleanup.deleted} pedido(s) de execuções anteriores removido(s).`

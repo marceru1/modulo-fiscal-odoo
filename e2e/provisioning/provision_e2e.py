@@ -459,12 +459,51 @@ def write_secret_file(env, company, config, password, password_known):
     ]
     if password_known and password:
         values.insert(3, ("ODOO_E2E_PASSWORD", password))
+    managed_keys = {key for key, _ in values} | {"ODOO_E2E_PASSWORD"}
+    existing_values = {}
+    existing_other = []
+    if SECRET_FILE.exists():
+        # Preserva chaves não gerenciadas (allowlists, opções do runner) e uma
+        # senha anterior quando esta execução não rotacionou.
+        for raw_line in SECRET_FILE.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                existing_other.append(raw_line)
+                continue
+            if "=" not in line:
+                existing_other.append(raw_line)
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            if key in managed_keys:
+                existing_values[key] = value.strip()
+            else:
+                existing_other.append(raw_line)
+    merged = dict(existing_values)
+    merged.update({key: value for key, value in values if value})
+    ordered_keys = [
+        "ODOO_E2E_BASE_URL",
+        "ODOO_E2E_DB",
+        "ODOO_E2E_EMAIL",
+        "ODOO_E2E_PASSWORD",
+        "ODOO_E2E_COMPANY",
+        "ODOO_E2E_POS_CONFIG",
+        "ODOO_E2E_PRODUCT_REF",
+        "ODOO_E2E_PAYMENT_METHOD",
+        "ODOO_E2E_CPF",
+        "ODOO_E2E_CNPJ",
+        "ODOO_E2E_MIDDLEWARE_URL",
+        "ODOO_E2E_PROVISIONED_AT",
+    ]
     lines = ["# Gerado por e2e/provisioning/provision_e2e.py — contém segredo, modo 0600."]
-    for key, value in values:
-        if value:
-            lines.append("%s=%s" % (key, value))
-    if not password_known:
-        lines.append("# ODOO_E2E_PASSWORD não foi alterada; rode com ODOO_E2E_ROTATE_PASSWORD=1 para gerar uma nova.")
+    for key in ordered_keys:
+        if merged.get(key):
+            lines.append("%s=%s" % (key, merged[key]))
+    if not merged.get("ODOO_E2E_PASSWORD"):
+        lines.append(
+            "# ODOO_E2E_PASSWORD ausente; rode com ODOO_E2E_ROTATE_PASSWORD=1 para gerar uma nova."
+        )
+    lines.extend(existing_other)
     content = "\n".join(lines) + "\n"
     SECRET_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = SECRET_FILE.with_name(SECRET_FILE.name + ".tmp")
