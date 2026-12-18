@@ -158,6 +158,24 @@ function assertStorageStateIsPrivate(statePath) {
     }
 }
 
+/**
+ * Cria um contexto de navegador NOVO reutilizando a sessão (storageState) da
+ * conta e2e. O PDV-07 usa isto para provar que a reimpressão vem do estado
+ * persistido no backend: o contexto novo não tem IndexedDB/sessionStorage da
+ * aba original, só o cookie de sessão.
+ * @param {import('@playwright/test').Browser} browser
+ * @param {{storageState: string}} env
+ * @param {import('@playwright/test').BrowserContextOptions} [options]
+ */
+async function newAuthenticatedContext(browser, env, options = {}) {
+    return browser.newContext({
+        storageState: env.storageState,
+        locale: 'en-US',
+        timezoneId: 'America/Manaus',
+        ...options,
+    });
+}
+
 module.exports = {
     AuthError,
     assertStorageStateIsPrivate,
@@ -166,6 +184,7 @@ module.exports = {
     isSessionValid,
     loginThroughUi,
     loginUrl,
+    newAuthenticatedContext,
     saveStorageState,
     storageStateAudit,
 };
