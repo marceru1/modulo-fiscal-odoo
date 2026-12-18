@@ -262,13 +262,16 @@ async function confirmConsumerDocumentEmpty(page) {
 
 /**
  * Sai da tela de recibo para uma nova venda na MESMA sessão do caixa (botão
- * nativo "New Order" — receipt_screen.xml, `button[name="done"]`).
+ * nativo `button[name="done"]` do receipt_screen.xml). O core rotula o botão
+ * "New Order"; como o rótulo é traduzido, a sessão em pt-BR mostra
+ * "Novo pedido" (snapshot PDV-02), então o nome acessível é casado nos dois
+ * idiomas.
  * @param {import('@playwright/test').Page} page
  */
 async function startNewOrder(page) {
     const newOrder = page
         .locator('.receipt-screen')
-        .getByRole('button', { name: /^[\s\W]*New Order[\s\W]*$/i })
+        .getByRole('button', { name: /^[\s\W]*(Novo pedido|New Order)[\s\W]*$/i })
         .first();
     await newOrder.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
     await newOrder.click();
@@ -305,9 +308,12 @@ async function pressNumpad(scope, value) {
  * @param {string} amountText valor exibido no popup (ex.: "0.35")
  */
 async function applyAdjustment(page, label, amountText) {
-    // Glifo do ícone no nome acessível antes do texto (ver confirmSale).
+    // Glifo do ícone no nome acessível antes do texto (ver confirmSale). A
+    // âncora final impede casar outro botão que apenas comece pelo rótulo
+    // (ex.: "Acréscimo de serviço"); o label vem do teste no idioma da tela
+    // (pt-BR: Acréscimo/Desconto).
     const button = page
-        .getByRole('button', { name: new RegExp(`^[\\s\\W]*${label}`, 'i') })
+        .getByRole('button', { name: new RegExp(`^[\\s\\W]*${label}[\\s\\W]*$`, 'i') })
         .first();
     await button.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
     await button.click();
@@ -485,8 +491,12 @@ async function selectPaidOrdersFilter(page) {
 /**
  * Reimpressão pelo menu "Orders" do PDV (TicketScreen), para um pedido já
  * sincronizado. Escolhe o filtro Paid, busca pela referência e aciona o botão
- * "Print Receipt" (receipt_screen/ticket_screen do core). Sem espera fixa: a
- * busca emite o evento no Enter e a linha é aguardada por estado visível.
+ * "Print Receipt" (ticket_screen.xml). Sem espera fixa: a busca emite o evento
+ * no Enter e a linha é aguardada por estado visível.
+ *
+ * Os rótulos visíveis são traduzidos pelo core (`placeholder.translate` e o
+ * texto do botão de impressão): o snapshot em pt-BR mostra "Buscar pedidos..."
+ * e "Imprimir recibo", então os dois são casados nos dois idiomas.
  * @param {import('@playwright/test').Page} page
  * @param {string} posReference
  */
@@ -494,7 +504,7 @@ async function reprintFromTicketScreen(page, posReference) {
     await openTicketScreen(page);
     await selectPaidOrdersFilter(page);
 
-    const search = page.getByPlaceholder('Search Orders...');
+    const search = page.getByPlaceholder(/Buscar pedidos|Search Orders/i).first();
     if (await search.count()) {
         await search.fill(posReference);
         await search.press('Enter');
@@ -505,7 +515,7 @@ async function reprintFromTicketScreen(page, posReference) {
 
     const printButton = page
         .locator('.ticket-screen')
-        .getByRole('button', { name: /Print Receipt/i })
+        .getByRole('button', { name: /^[\s\W]*(Imprimir recibo|Print Receipt)[\s\W]*$/i })
         .first();
     await printButton.waitFor({ state: 'visible', timeout: 30_000 });
     const before = await printCallCount(page);
