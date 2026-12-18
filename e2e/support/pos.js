@@ -164,6 +164,14 @@ async function selectPaymentMethod(page, paymentMethodName) {
         .first();
     await method.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
     await method.click();
+    // O core cria a linha de pagamento (`add_paymentline`) e só então o Owl
+    // re-renderiza o bloco de status (saldo/troco). Esperar a linha evita ler
+    // o estado intermediário "Please select a payment method", em que o bloco
+    // de status ainda não existe e o saldo sairia null.
+    await page
+        .locator('.payment-screen .paymentline')
+        .first()
+        .waitFor({ state: 'visible', timeout: 15_000 });
 }
 
 /**
@@ -338,21 +346,69 @@ async function setSelectedPaymentAmount(page, amountText) {
 }
 
 /**
- * Lê os valores que a PaymentScreen do core exibe. As classes vêm de
- * payment_screen.xml / payment_status.xml (`total`, `payment-status-remaining`,
- * `payment-status-change`); o Dialog/Numpad do Owl não publica labels ARIA,
- * então o CSS ancorado no source é o seletor possível.
+ * Blocos do status de pagamento (payment_status.xml): o saldo restante
+ * ("Remaining") e o troco ("Change"), cada um com um label traduzido e o valor
+ * ao lado. A sessão de runtime é pt-BR, então o par (pt-BR|EN) cobre as duas
+ * traduções dos rótulos.
+ */
+const PAYMENT_STATUS_BLOCKS = {
+    remaining: { containerClass: '.payment-status-remaining', label: /(Restantes|Remaining)/i },
+    change: { containerClass: '.payment-status-change', label: /(Troco|Change)/i },
+};
+
+/**
+ * Lê o valor de um bloco de status. O bloco só é renderizado quando existe
+ * linha de pagamento; nesse momento o par label/valor fica dentro de
+ * `.payment-status-remaining` (saldo) ou `.payment-status-change` (troco).
+ * O valor sai do `.amount` do source; se o template não expuser a classe, cai
+ * para o primeiro valor monetário do bloco — o label continua sendo a âncora,
+ * então não há risco de ler a linha paga (`.paymentline`, valor próprio).
+ * @param {import('@playwright/test').Locator} block
+ * @param {RegExp} label
+ * @returns {Promise<string|null>} null quando o bloco não está na tela
+ */
+async function readStatusAmount(block, label) {
+    if (!(await block.count())) {
+        return null;
+    }
+    const text = (await block.innerText()).trim();
+    if (!label.test(text)) {
+        return null;
+    }
+    const amount = block.locator('.amount').first();
+    if (await amount.count()) {
+        return (await amount.innerText()).trim();
+    }
+    const currency = text.match(/-?R\$\s*\d[\d.,]*/);
+    return currency ? currency[0] : null;
+}
+
+/**
+ * Lê os valores que a PaymentScreen do core exibe. O total do topo vem de
+ * `PaymentScreenDue` (`.total`, getTotalDue) e não muda com o pagamento; o
+ * saldo ("Restantes") é o que sobra DEPOIS das linhas de pagamento — com a
+ * linha criada por `selectPaymentMethod` coberta pelo valor devido, o saldo é
+ * 0,00. As classes vêm de payment_screen.xml / payment_status.xml; o
+ * Dialog/Numpad do Owl não publica labels ARIA, então o CSS ancorado no source
+ * é o seletor possível.
  * @param {import('@playwright/test').Page} page
  */
 async function readPaymentStatus(page) {
     const total = page.locator('.payment-screen .total').first();
     await total.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
-    const remaining = page.locator('.payment-screen .payment-status-remaining .amount').first();
-    const change = page.locator('.payment-screen .payment-status-change .amount').first();
+    const remaining = page
+        .locator(`.payment-screen ${PAYMENT_STATUS_BLOCKS.remaining.containerClass}`)
+        .first();
+    const change = page
+        .locator(`.payment-screen ${PAYMENT_STATUS_BLOCKS.change.containerClass}`)
+        .first();
     return {
         totalText: (await total.innerText()).trim(),
-        remainingText: (await remaining.count()) ? (await remaining.innerText()).trim() : null,
-        changeText: (await change.count()) ? (await change.innerText()).trim() : null,
+        remainingText: await readStatusAmount(
+            remaining,
+            PAYMENT_STATUS_BLOCKS.remaining.label
+        ),
+        changeText: await readStatusAmount(change, PAYMENT_STATUS_BLOCKS.change.label),
     };
 }
 

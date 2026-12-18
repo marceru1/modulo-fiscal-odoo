@@ -108,7 +108,11 @@ test('PDV-03 acréscimo de centavos: total confere no PDV, backend e cupom', asy
     await test.step('saldo do PDV e cobrança exata', async () => {
         await selectPaymentMethod(page, env.paymentMethodName);
         const status = await readPaymentStatus(page);
-        expect(parseCurrencyText(status.remainingText)).toBeCloseTo(10.07, 2);
+        // selectPaymentMethod cria a linha de pagamento já pelo valor devido
+        // (10,07), então o saldo "Restantes" é 0,00: é a prova de cobrança
+        // exata. O valor cobrado segue assertado no total do topo (10,07), na
+        // linha do backend e no cupom.
+        expect(parseCurrencyText(status.remainingText)).toBeCloseTo(0, 2);
         await validatePayment(page);
         await confirmNonFiscalSale(page);
     });
@@ -196,7 +200,9 @@ test('PDV-03 ajuste zero explícito não altera o total e persiste zero', async 
     await test.step('cobrança exata sem ajuste efetivo', async () => {
         await selectPaymentMethod(page, env.paymentMethodName);
         const status = await readPaymentStatus(page);
-        expect(parseCurrencyText(status.remainingText)).toBeCloseTo(10.0, 2);
+        // Mesma semântica do primeiro teste: a linha cobre o total de 10,00 e
+        // o saldo "Restantes" fica 0,00.
+        expect(parseCurrencyText(status.remainingText)).toBeCloseTo(0, 2);
         await validatePayment(page);
         await confirmNonFiscalSale(page);
     });
