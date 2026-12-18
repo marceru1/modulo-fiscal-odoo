@@ -2,6 +2,7 @@
 
 **Branch:** `marceru1/pdv-e2e-conta-prazo`
 **Base:** `1f7533b` (`dev`, e2e infra + 13 testes já integrados)
+**Commit da feature:** `37c752f` (o HEAD final inclui este relatório)
 **Ticket:** `.agents/tickets/pdv-odoo18-sync-nfce-assincrona/06-e2e-conta-prazo.md`
 **Data:** 2026-12-18
 
@@ -115,8 +116,9 @@ antes de qualquer venda.
 2. Segunda execução (DRY-RUN de conferência): **"já está conforme"** em todos
    os registros — nenhuma escrita pendente, incluindo o caixa com sessão
    aberta.
-3. A terceira rodada (APLICAR) também não escreveu nada — idempotência
-   confirmada.
+3. Rodadas seguintes (APLICAR): nenhuma criação/duplicação; a única escrita foi
+   `customer_rank` do `E2E-PRAZO` de volta para 1 (o Odoo incrementa o contador
+   a cada venda; é reconciliação de campo gerenciado, não estrutura).
 
 > A primeira tentativa falhou porque o script antigo reescrevia o meio de
 > pagamento em toda execução e o core recusa `write` com sessão aberta. A
