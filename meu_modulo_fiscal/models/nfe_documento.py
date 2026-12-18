@@ -25,7 +25,6 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import float_compare
 
-from .campos_fiscais import CST_PIS_COFINS, ICMS_CST_CSOSN_SELECTION, ORIGEM_SELECTION
 from .nfe_config import (
     AMBIENTE_SELECTION,
     CRT_SELECTION,
@@ -33,7 +32,7 @@ from .nfe_config import (
     IND_IE_DEST_SELECTION,
     UF_IBGE_SELECTION,
 )
-from .nfe_danfe import classificar_resposta_danfe
+from .nfe_middleware import NFE_WEBHOOK_PATH, enviar_webhook
 
 _logger = logging.getLogger(__name__)
 
@@ -43,24 +42,11 @@ NFE_STATE_SELECTION = [
     ('enviada', 'Enviada ao middleware'),
 ]
 
-# Path do webhook NF-e do middleware (contrato nfe-webhook-api-contrato,
-# 09/12/2026). A base URL é a MESMA do webhook do PDV (meu_modulo_fiscal.
-# middleware_url); só trocam o path e o token.
-NFE_WEBHOOK_PATH = '/api/odoo/nfe'
+# Os paths do middleware (webhook e DANFE) e o transporte HTTP vivem em
+# ``nfe_middleware`` junto com a comunicação que os usa.
 
-# Path do GET do DANFE (contrato nfe-danfe-impressao, 16/12/2026): mesma
-# base URL e token próprio do webhook NF-e; o documento_id vem do recibo.
-# A matriz de respostas é classificada em models/nfe_danfe.py (função pura,
-# provável fora do Odoo).
-NFE_DANFE_PATH = '/api/odoo/nfe/%s/danfe'
-
-# Whitelist de tributos da emissão v1: o webhook aceita qualquer CST (store
-# cru), mas a EMISSÃO v1 do middleware só emite alíquota zero (CSOSN
-# 102/103/400 + PIS/COFINS 07). Nota fora da whitelist que entrar no
-# middleware é nota presa: o Odoo bloqueia na própria validação (contrato,
-# item 5 de "esperado do lado do Odoo").
-CSOSN_EMISSAO_V1 = ('102', '103', '400')
-CST_PISCOFINS_EMISSAO_V1 = '07'
+# A whitelist tributária da emissão v1 (CSOSN/CST) e o mapa de unidades
+# fiscais vivem em ``nfe_documento_linha``: só o item os usa.
 
 # Sigla da UF → código IBGE usado no nfe.config/snapshot.
 UF_POR_SIGLA = {
@@ -69,26 +55,10 @@ UF_POR_SIGLA = {
 }
 SIGLA_POR_UF = {codigo: sigla for sigla, codigo in UF_POR_SIGLA.items()}
 
-# IDs oficiais do Odoo 18: addons/uom/data/uom_data.xml.
-# O nome da unidade é traduzível; não deve determinar o código enviado.
-UNIDADES_FISCAIS = {
-    'uom.product_uom_unit': 'UND',
-    'uom.product_uom_dozen': 'DZ',
-    'uom.product_uom_kgm': 'KG',
-    'uom.product_uom_gram': 'G',
-    'uom.product_uom_ton': 'T',
-    'uom.product_uom_meter': 'M',
-    'uom.product_uom_cm': 'CM',
-    'uom.product_uom_millimeter': 'MM',
-    'uom.product_uom_km': 'KM',
-    'uom.uom_square_meter': 'M2',
-    'uom.product_uom_litre': 'L',
-    'uom.product_uom_cubic_meter': 'M3',
-}
-
 
 class NfeDocumento(models.Model):
     _name = 'nfe.documento'
+    _inherit = ['nfe.documento.danfe.mixin']
     _description = 'NF-e modelo 55 originada em transferência'
     _order = 'id desc'
 
@@ -441,13 +411,6 @@ class NfeDocumento(models.Model):
         except (ValueError, TypeError):
             return 10.0
 
-    def _nfe_corpo_resposta(self, resposta):
-        """JSON do corpo, ou {} quando o corpo não é JSON (ex.: HTML do 429)."""
-        try:
-            return resposta.json() or {}
-        except ValueError:
-            return {}
-
     def _nfe_enviar_middleware(self):
         """POST do payload no webhook NF-e — a simulação do navegador
         (ticket 09) foi aposentada por transmissão server-side, com o MESMO
@@ -470,11 +433,8 @@ class NfeDocumento(models.Model):
         carga = self._nfe_preparar_envio()
         _logger.debug("[NF-e] %s: payload do POST: %r", self.name, carga)
         try:
-            resposta = requests.post(
-                url,
-                json=carga,
-                headers={'X-Webhook-Token': token},
-                timeout=self._nfe_webhook_timeout(),
+            status_code, corpo = enviar_webhook(
+                url, token, carga, self._nfe_webhook_timeout(),
             )
         except requests.exceptions.RequestException as erro:
             _logger.warning(
@@ -486,16 +446,15 @@ class NfeDocumento(models.Model):
                 "Validada: resolvida a rede/config, clique Emitir de novo."
             ) % type(erro).__name__) from erro
 
-        corpo = self._nfe_corpo_resposta(resposta)
-        if resposta.status_code == 200:
+        if status_code == 200:
             return self._nfe_recibo_enviada(corpo)
-        if resposta.status_code == 422 and corpo.get('status') == 'erro_fiscal':
+        if status_code == 422 and corpo.get('status') == 'erro_fiscal':
             # Recusa de NEGÓCIO (ex.: 'Emissor NF-e não configurado
             # (NFE_EMITENTE_CNPJ ausente).') — mensagem é pro operador.
             raise UserError(
                 corpo.get('erro') or _("Recusa fiscal do middleware sem mensagem.")
             )
-        if resposta.status_code == 422:
+        if status_code == 422:
             # erro_validacao: payload fora do schema — bug do caller.
             _logger.warning(
                 "[NF-e] %s: 422 erro_validacao: %s",
@@ -506,14 +465,14 @@ class NfeDocumento(models.Model):
                 "não é problema fiscal do operador: triagem técnica necessária "
                 "(detalhes no log do servidor)."
             ))
-        if resposta.status_code == 401:
+        if status_code == 401:
             _logger.warning("[NF-e] %s: 401 token recusado.", self.name)
             raise UserError(_(
                 "Token do webhook NF-e recusado (401): confira o 'Token Webhook "
                 "NF-e' nas configurações do Odoo e o env ODOO_NFE_WEBHOOK_SECRET "
                 "do middleware. A nota continua Validada."
             ))
-        if resposta.status_code == 429:
+        if status_code == 429:
             _logger.warning("[NF-e] %s: 429 rate limit.", self.name)
             raise UserError(_(
                 "Rate limit do middleware atingido (~60/min). Espere um minuto "
@@ -521,12 +480,12 @@ class NfeDocumento(models.Model):
             ))
         _logger.warning(
             "[NF-e] %s: HTTP %s, corpo %s.",
-            self.name, resposta.status_code, str(corpo)[:200],
+            self.name, status_code, str(corpo)[:200],
         )
         raise UserError(_(
             "Falha interna no middleware (HTTP %s). Pode clicar Emitir de novo: "
             "o reenvio é seguro (idempotência por referência)."
-        ) % resposta.status_code)
+        ) % status_code)
 
     def _nfe_recibo_enviada(self, corpo):
         """200 sucesso/ja_recebido: grava o recibo e informa o operador."""
@@ -574,223 +533,6 @@ class NfeDocumento(models.Model):
                 'sticky': False,
             },
         }
-
-    # ── DANFE: consulta, anexo e abertura ────────────────────────────────────
-    def nfe_imprimir_danfe(self):
-        """Botão **Imprimir NF-e** da nota enviada: abre o DANFE.
-
-        O DANFE é gerado NO MIDDLEWARE depois da autorização SEFAZ — o POST
-        do Emitir devolve apenas o recibo de fila. O primeiro clique consulta
-        ``GET /api/odoo/nfe/{documento_id}/danfe`` e grava o PDF como anexo
-        da nota; os cliques seguintes reusam o anexo, sem novo HTTP.
-        """
-        self.ensure_one()
-        if not self.nfe_middleware_documento_id:
-            raise UserError(_(
-                "Esta NF-e não tem documento no middleware: o DANFE só "
-                "existe depois do Emitir, com o recibo (documento_id)."
-            ))
-        anexo = self._nfe_anexo_danfe()
-        if anexo:
-            return self._nfe_abrir_pdf(anexo)
-        return self._nfe_baixar_danfe()
-
-    def _nfe_nome_anexo_danfe(self):
-        """Nome estável do anexo (a referência da nota é imutável)."""
-        self.ensure_one()
-        return "DANFE %s.pdf" % self.name
-
-    def _nfe_anexo_danfe(self):
-        """Anexo do DANFE desta nota (vazio enquanto não foi baixado)."""
-        self.ensure_one()
-        return self.env['ir.attachment'].sudo().search([
-            ('res_model', '=', 'nfe.documento'),
-            ('res_id', '=', self.id),
-            ('name', '=', self._nfe_nome_anexo_danfe()),
-        ], limit=1)
-
-    def _nfe_abrir_pdf(self, anexo):
-        """Abre o PDF em nova aba.
-
-        O content controller do Odoo 18 (``/web/content/<int:id>``,
-        addons/web/controllers/binary.py:66) reusa o acesso ao registro
-        vinculado: o operador que lê a nota lê o anexo dela.
-        """
-        return {
-            'type': 'ir.actions.act_url',
-            'target': 'new',
-            'url': '/web/content/%s' % anexo.id,
-        }
-
-    def _nfe_consultar_danfe(self):
-        """GET do DANFE no middleware + classificação do desfecho.
-
-        SEM ``UserError``: o chamador decide o desfecho (``_nfe_baixar_danfe``
-        converte em mensagens pro operador; ``nfe_observar_danfe``, o polling
-        pós-Emitir, devolve dict pro JavaScript). ``requests.RequestException``
-        PROPAGA. Devolve {'classificacao', 'corpo', 'conteudo', 'status_code'}.
-        """
-        self.ensure_one()
-        url_base, token = self._nfe_config_base()
-        url = url_base.rstrip('/') + NFE_DANFE_PATH % self.nfe_middleware_documento_id
-        _logger.debug("[NF-e] %s: GET do DANFE: %s", self.name, url)
-        resposta = requests.get(
-            url,
-            headers={'X-Webhook-Token': token},
-            timeout=self._nfe_webhook_timeout(),
-        )
-        corpo = self._nfe_corpo_resposta(resposta)
-        return {
-            'classificacao': classificar_resposta_danfe(
-                resposta.status_code,
-                resposta.headers.get('Content-Type'),
-                corpo,
-                bool(resposta.content),
-            ),
-            'corpo': corpo,
-            'conteudo': resposta.content,
-            'status_code': resposta.status_code,
-        }
-
-    def _nfe_baixar_danfe(self):
-        """Consulta o DANFE no middleware e grava o anexo (primeiro clique).
-
-        Contrato da rota (em implementação no middleware em 16/12/2026;
-        a classificação pura está em ``models/nfe_danfe.py``):
-        - 200 ``application/pdf`` com corpo → anexo ``ir.attachment`` + abre;
-          cliques repetidos REUSAM o anexo (:meth:`nfe_imprimir_danfe`);
-        - JSON ``status: 'rejeitada'`` + ``motivo`` → o motivo vai pro
-          operador (o alias ``erro`` é aceito);
-        - 200/202 sem PDF (JSON em preparação) → mensagem de nova tentativa;
-        - 404 documento ausente, 401/403 token recusado e demais → triagem
-          ou nova tentativa.
-
-        Nunca loga o token. ``requests.get`` com o MESMO timeout do webhook.
-        """
-        self.ensure_one()
-        try:
-            consulta = self._nfe_consultar_danfe()
-        except requests.exceptions.RequestException as erro:
-            _logger.warning(
-                "[NF-e] %s: middleware inacessível ao buscar DANFE (%s).",
-                self.name, type(erro).__name__,
-            )
-            raise UserError(_(
-                "Não foi possível falar com o middleware (%s). Resolvida a "
-                "rede/config, clique Imprimir NF-e de novo."
-            ) % type(erro).__name__) from erro
-
-        classificacao = consulta['classificacao']
-        corpo = consulta['corpo']
-
-        if classificacao == 'pdf':
-            return self._nfe_anexar_danfe(consulta['conteudo'])
-        if classificacao == 'rejeitada':
-            motivo = (
-                corpo.get('motivo') or corpo.get('erro')
-                or _("sem motivo informado pelo middleware.")
-            )
-            _logger.warning(
-                "[NF-e] %s: DANFE indisponível — nota rejeitada (%s).",
-                self.name, motivo,
-            )
-            raise UserError(
-                _("NF-e rejeitada pelo middleware: %s") % motivo
-            )
-        if classificacao == 'pdf_vazio':
-            _logger.warning(
-                "[NF-e] %s: 200 application/pdf com corpo vazio.", self.name,
-            )
-            raise UserError(_(
-                "O middleware respondeu com o DANFE vazio. Tente novamente; "
-                "persistindo, é triagem técnica."
-            ))
-        if classificacao == 'nao_encontrado':
-            raise UserError(_(
-                "Documento %s não encontrado no middleware (HTTP 404). "
-                "Tente de novo; persistindo, é triagem técnica do documento_id."
-            ) % self.nfe_middleware_documento_id)
-        if classificacao == 'token_recusado':
-            _logger.warning("[NF-e] %s: token recusado no GET do DANFE.", self.name)
-            raise UserError(_(
-                "Token do webhook NF-e recusado: confira o 'Token Webhook "
-                "NF-e' nas configurações do Odoo e o env do middleware."
-            ))
-        # 'preparando' e 'indisponivel': a emissão é em fila no middleware —
-        # quase sempre é só o DANFE ainda não pronto.
-        status_json = (corpo.get('status') or '')
-        detalhe = (", status '%s'" % status_json) if status_json else ''
-        _logger.warning(
-            "[NF-e] %s: DANFE indisponível (HTTP %s%s).",
-            self.name, consulta['status_code'], detalhe,
-        )
-        raise UserError(_(
-            "O DANFE ainda não está disponível para impressão (HTTP %s%s). "
-            "Aguarde alguns instantes e clique Imprimir NF-e de novo."
-        ) % (consulta['status_code'], detalhe))
-
-    def _nfe_anexar_danfe(self, conteudo_pdf):
-        """Grava o PDF como anexo da nota e devolve a ação de abertura.
-
-        ``sudo``: o anexo é gravado por máquina do fluxo (mesma razão dos
-        snapshots); a abertura depois volta pelo content controller, que
-        exige leitura da NOTE (não do anexo em si).
-        """
-        self.ensure_one()
-        anexo = self.env['ir.attachment'].sudo().create({
-            # 'raw' em vez de 'datas' base64 (convenção Odoo 18:
-            # addons/web/controllers/binary.py, upload_attachment).
-            'name': self._nfe_nome_anexo_danfe(),
-            'res_model': 'nfe.documento',
-            'res_id': self.id,
-            'mimetype': 'application/pdf',
-            'raw': conteudo_pdf,
-        })
-        _logger.info(
-            "[NF-e] %s: DANFE anexado (ir.attachment #%s).", self.name, anexo.id,
-        )
-        return self._nfe_abrir_pdf(anexo)
-
-    # Status devolvidos pro polling do Emitir (nfe_emitir_feedback.js):
-    # 'ignorar' (recibo não caiu — o clique falhou por outro motivo), 'pronto'
-    # (autorizada; PDF anexado), 'rejeitada' (+motivo), 'processando',
-    # 'indisponivel' (token/404/5xx/rede/config).
-    def nfe_observar_danfe(self):
-        """Polling pós-Emitir chamado do JavaScript: desfecho SEM UserError.
-
-        O front consulta enquanto a autorização não chega; o desfecho vira
-        feedback na hora do clique (toast autorizada / pop-up de rejeita).
-        Este método NUNCA levanta — decidir o feedback é do frontend.
-        """
-        self.ensure_one()
-        if self.state != 'enviada' or not self.nfe_middleware_documento_id:
-            return {'status': 'ignorar', 'motivo': False}
-        anexo = self._nfe_anexo_danfe()
-        if anexo:
-            return {'status': 'pronto', 'motivo': False}
-        try:
-            consulta = self._nfe_consultar_danfe()
-        except (requests.exceptions.RequestException, UserError) as erro:
-            _logger.warning(
-                "[NF-e] %s: consulta pós-emissão sem desfecho (%s%s%s).",
-                self.name,
-                type(erro).__name__,
-                ": %s" % erro.args[0] if isinstance(erro, UserError) else "",
-            )
-            return {'status': 'indisponivel', 'motivo': False}
-        classificacao = consulta['classificacao']
-        if classificacao == 'pdf':
-            self._nfe_anexar_danfe(consulta['conteudo'])
-            return {'status': 'pronto', 'motivo': False}
-        if classificacao == 'rejeitada':
-            motivo = (
-                consulta['corpo'].get('motivo') or consulta['corpo'].get('erro')
-                or _("sem motivo informado pelo middleware.")
-            )
-            return {'status': 'rejeitada', 'motivo': motivo}
-        if classificacao == 'preparando':
-            return {'status': 'processando', 'motivo': False}
-        return {'status': 'indisponivel', 'motivo': False}
 
     def _nfe_preparar_envio(self):
         """Monta o JSON enviado ao webhook NF-e (o middleware armazena o
@@ -1336,158 +1078,3 @@ class NfeDocumento(models.Model):
         """
         produto = move.product_id.with_company(move.picking_id.company_id)
         return produto.uom_id._compute_price(produto.standard_price, move.product_uom)
-
-
-class NfeDocumentoLinha(models.Model):
-    _name = 'nfe.documento.linha'
-    _description = 'Item da NF-e modelo 55'
-    _order = 'documento_id, id'
-
-    documento_id = fields.Many2one(
-        'nfe.documento',
-        string="NF-e",
-        required=True,
-        ondelete='cascade',
-        index=True,
-    )
-    move_id = fields.Many2one(
-        'stock.move',
-        string="Movimento de origem",
-        ondelete='restrict',
-        readonly=True,
-    )
-    product_id = fields.Many2one('product.product', string="Produto", required=True, readonly=True)
-    uom_id = fields.Many2one('uom.uom', string="Unidade", required=True, readonly=True)
-    quantidade = fields.Float(
-        string="Quantidade realizada",
-        digits='Product Unit of Measure',
-        readonly=True,
-    )
-    currency_id = fields.Many2one(
-        'res.currency',
-        string="Moeda",
-        related='documento_id.currency_id',
-    )
-    custo_unitario = fields.Float(
-        string="Custo unitário",
-        digits='Product Price',
-        readonly=True,
-        help="Custo do produto na empresa remetente, na unidade da linha, "
-             "capturado na primeira preparação.",
-    )
-    total_linha = fields.Monetary(
-        string="Total",
-        compute='_compute_total_linha',
-        store=True,
-        currency_field='currency_id',
-    )
-
-    # Snapshot fiscal do item (ticket 07)
-    # Editáveis em Rascunho (view + write); qualquer usuário interno corrige.
-    descricao = fields.Char(string="Descrição")
-    ncm = fields.Char(string="NCM")
-    origem = fields.Selection(ORIGEM_SELECTION, string="Origem")
-    cfop = fields.Char(string="CFOP")
-    icms_cst_csosn = fields.Selection(ICMS_CST_CSOSN_SELECTION, string="ICMS (CST/CSOSN)")
-    pis_cst = fields.Selection(CST_PIS_COFINS, string="CST PIS")
-    cofins_cst = fields.Selection(CST_PIS_COFINS, string="CST COFINS")
-
-    CAMPOS_FISCAIS = (
-        'descricao', 'ncm', 'origem', 'cfop', 'icms_cst_csosn', 'pis_cst', 'cofins_cst',
-    )
-
-    # Capturados da origem; a única forma autorizada de mudança é o botão
-    # Atualizar da transferência (que escreve com sudo). Readonly na tela não
-    # é proteção no servidor (review 17/11, Important 2).
-    CAMPOS_CAPTURA = ('product_id', 'uom_id', 'quantidade', 'custo_unitario', 'move_id')
-
-    def write(self, vals):
-        captura = [campo for campo in self.CAMPOS_CAPTURA if campo in vals]
-        if captura and not self.env.su:
-            raise UserError(
-                _("Produto, unidade, quantidade e custo do item vêm da transferência "
-                  "e só mudam por Atualizar da transferência: %s.") % ", ".join(captura)
-            )
-        fiscal = any(campo in vals for campo in self.CAMPOS_FISCAIS)
-        resultado = super().write(vals)
-        if fiscal:
-            # Ajuste tributário por item em nota Validada exige nova validação.
-            # ``sudo``: a transição de estado é controlada no write do documento.
-            self.documento_id.filtered(
-                lambda doc: doc.state in ('validada', 'enviada')
-            ).sudo().write({'state': 'rascunho', 'pendencias': False})
-        return resultado
-
-    def _nfe_unidade_fiscal(self):
-        self.ensure_one()
-        # Environment.ref: https://www.odoo.com/documentation/18.0/developer/reference/backend/orm.html#odoo.api.Environment.ref
-        for xmlid, codigo in UNIDADES_FISCAIS.items():
-            if self.uom_id == self.env.ref(xmlid, raise_if_not_found=False):
-                return codigo
-        return False
-
-    def _nfe_pendencias(self):
-        """Pendências deste item, prefixadas pelo produto."""
-        self.ensure_one()
-        rotulo = self.descricao or (
-            self.product_id.display_name if self.product_id else "item sem produto"
-        )
-        faltando = []
-        if not self.product_id:
-            faltando.append("produto")
-        if not self.uom_id:
-            faltando.append("unidade")
-        elif not self._nfe_unidade_fiscal():
-            faltando.append("mapeamento da unidade fiscal (%s)" % self.uom_id.name)
-        if not self.quantidade:
-            faltando.append("quantidade realizada")
-        if self.custo_unitario <= 0:
-            faltando.append("custo unitário")
-        if not self.ncm:
-            faltando.append("NCM")
-        if not self.cfop:
-            faltando.append("CFOP")
-        if not self.origem:
-            faltando.append("origem")
-        if not self.icms_cst_csosn:
-            faltando.append("ICMS (CST/CSOSN)")
-        if not self.pis_cst:
-            faltando.append("CST PIS")
-        if not self.cofins_cst:
-            faltando.append("CST COFINS")
-        pendencias = [
-            "Produto %s: %s ausente." % (rotulo, nome) for nome in faltando
-        ]
-        # Emissão v1 do middleware só emite alíquota zero (contrato 09/12):
-        # CST fora da whitelist entra no webhook e FALHA na emissão
-        # (erro_fiscal) — bloqueia aqui pra não criar nota presa.
-        if self.icms_cst_csosn and self.icms_cst_csosn not in CSOSN_EMISSAO_V1:
-            pendencias.append(
-                "Produto %s: ICMS (CST/CSOSN) '%s' fora da emissão v1 "
-                "(somente %s)." % (
-                    rotulo, self.icms_cst_csosn, ", ".join(CSOSN_EMISSAO_V1),
-                )
-            )
-        if self.pis_cst and self.pis_cst != CST_PISCOFINS_EMISSAO_V1:
-            pendencias.append(
-                "Produto %s: CST PIS '%s' fora da emissão v1 (somente '%s')."
-                % (rotulo, self.pis_cst, CST_PISCOFINS_EMISSAO_V1)
-            )
-        if self.cofins_cst and self.cofins_cst != CST_PISCOFINS_EMISSAO_V1:
-            pendencias.append(
-                "Produto %s: CST COFINS '%s' fora da emissão v1 (somente '%s')."
-                % (rotulo, self.cofins_cst, CST_PISCOFINS_EMISSAO_V1)
-            )
-        return pendencias
-
-    @api.depends('quantidade', 'custo_unitario', 'currency_id')
-    def _compute_total_linha(self):
-        """Quantidade × custo arredondado pela moeda da empresa emitente.
-
-        O custo unitário NÃO é arredondado: arredondar antes de multiplicar
-        desvia o total em centavos (ex.: 3,333 × 3 = 9,999 → 10,00).
-        """
-        for linha in self:
-            linha.total_linha = linha.currency_id.round(
-                linha.quantidade * linha.custo_unitario
-            )

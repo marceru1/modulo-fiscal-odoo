@@ -3,7 +3,7 @@
 o Odoo (arquivo stdlib-only: provável fora de um servidor).
 
 ``GET /api/odoo/nfe/{documento_id}/danfe`` usa a MESMA base URL e o MESMO
-token próprio do webhook NF-e (``nfe_documento.NFE_DANFE_PATH``). A rota
+token próprio do webhook NF-e (``nfe_middleware.NFE_DANFE_PATH``). A rota
 estava em implementação no middleware quando o botão Imprimir NF-e foi
 feito (16/12/2026), então a matriz de classificação abaixo É o contrato que
 as duas pontas implementam:
