@@ -10,6 +10,10 @@
  * - o cupom renderizado corresponde ao pedido e o passo de impressão executa;
  * - a reimpressão do pedido sincronizado (TicketScreen) reencontra o mesmo cupom.
  *
+ * O pedido pago + documento é assertado no backend ANTES de aguardar o cupom
+ * (mesmo padrão do PDV-02): se o middleware estiver parado e a tela de recibo
+ * bloquear, a evidência da venda já foi registrada/assertada.
+ *
  * A venda final NUNCA é semeada no banco.
  */
 
@@ -29,21 +33,35 @@ const {
 } = require('../support/pos');
 const {
     assertOrderMatchesSale,
+    maxOrderId,
     openOrderInBackend,
     readOrderNameFromForm,
     waitForExpectedFiscalStatus,
-    waitForOrder,
+    waitForOrderByDocument,
 } = require('../support/orders');
 
 test.describe.configure({ mode: 'serial' });
 
 /**
+ * Executa a venda fiscal até o cupom, com a evidência do backend ANTES da
+ * dependência do recibo:
+ * 1. captura o watermark de `pos.order` antes da venda;
+ * 2. vende e informa o documento;
+ * 3. espera/asserta pedido pago + documento no backend;
+ * 4. só então aguarda o cupom.
+ * Se o cupom bloquear (middleware parado) ou divergir, o pedido já provado é
+ * anotado antes de propagar a falha — mesmo efeito do PDV-02.
+ *
  * @param {import('@playwright/test').Page} page
+ * @param {import('../support/odoo-rpc').OdooRpc} backend
  * @param {object} env
  * @param {object} inspection
  * @param {{documentType: 'cpf'|'cnpj', document: string}} sale
  */
-async function runFiscalSale(page, env, inspection, sale) {
+async function runFiscalSale(page, backend, env, inspection, sale) {
+    const scope = { companyId: inspection.company.id, configId: inspection.config.id };
+    const watermark = await maxOrderId(backend, scope);
+
     await gotoPos(page, env, inspection.config.id);
     await addProduct(page, inspection.product.name);
     await goToPayment(page);
@@ -51,16 +69,44 @@ async function runFiscalSale(page, env, inspection, sale) {
     await confirmFiscalSale(page);
     await enterConsumerDocument(page, sale.document);
 
-    const receiptText = await waitForReceipt(page, env.fiscalWaitMs);
-    const posReference = extractOrderReference(receiptText);
-    // Asserções booleanas evitam despejar o cupom (com documento) na mensagem
-    // de falha/evidência.
-    expect(receiptText.includes(inspection.product.name), 'cupom deve conter o produto').toBe(true);
-    expect(receiptText.includes(sale.document), 'cupom deve conter o documento do consumidor').toBe(
-        true
-    );
-    expect(receiptText.includes('PEDIDO:'), 'cupom deve conter a referência do pedido').toBe(true);
-    return { posReference, receiptText };
+    const order = await waitForOrderByDocument(backend, {
+        ...scope,
+        documentField: sale.documentType === 'cpf' ? 'x_cpf_nota' : 'x_cnpj_nota',
+        document: sale.document,
+        fiscal: true,
+        minId: watermark,
+    });
+    assertOrderMatchesSale(order, {
+        documentType: sale.documentType,
+        document: sale.document,
+        expectedProductTotal: inspection.product.listPrice,
+    });
+
+    try {
+        const receiptText = await waitForReceipt(page, env.fiscalWaitMs);
+        const posReference = extractOrderReference(receiptText);
+        // Asserções booleanas evitam despejar o cupom (com documento) na mensagem
+        // de falha/evidência.
+        expect(posReference, 'cupom deve referenciar o pedido do backend').toBe(
+            order.pos_reference
+        );
+        expect(receiptText.includes(inspection.product.name), 'cupom deve conter o produto').toBe(
+            true
+        );
+        expect(
+            receiptText.includes(sale.document),
+            'cupom deve conter o documento do consumidor'
+        ).toBe(true);
+        expect(receiptText.includes('PEDIDO:'), 'cupom deve conter a referência do pedido').toBe(
+            true
+        );
+        return { order, posReference, receiptText };
+    } catch (error) {
+        // Evidência antes da falha do cupom: o pedido pago/documento já está
+        // assertado acima e fica anotado mesmo que a tela não abra.
+        annotateSale(order, env, inspection, sale);
+        throw error;
+    }
 }
 
 /**
@@ -99,19 +145,10 @@ test('PDV-01 venda fiscal online com CPF, backend e reimpressão', async ({
     const { env, inspection } = environment;
     const sale = { documentType: 'cpf', document: env.cpf };
 
-    const { posReference, receiptText } = await runFiscalSale(page, env, inspection, sale);
+    const { order, receiptText } = await runFiscalSale(page, backend, env, inspection, sale);
     expect(receiptText.length).toBeGreaterThan(0);
 
-    const order = await waitForOrder(backend, posReference, {
-        timeoutMs: 60_000,
-        companyId: inspection.company.id,
-        configId: inspection.config.id,
-    });
-    assertOrderMatchesSale(order, {
-        documentType: sale.documentType,
-        document: sale.document,
-        expectedProductTotal: inspection.product.listPrice,
-    });
+    const posReference = order.pos_reference;
     if (env.expectFiscalStatus) {
         await waitForExpectedFiscalStatus(backend, order.pos_reference, env.expectFiscalStatus);
     }
@@ -146,18 +183,9 @@ test('PDV-01 venda fiscal online com CNPJ e consulta no backend', async ({
     const { env, inspection } = environment;
     const sale = { documentType: 'cnpj', document: env.cnpj };
 
-    const { posReference } = await runFiscalSale(page, env, inspection, sale);
+    const { order } = await runFiscalSale(page, backend, env, inspection, sale);
 
-    const order = await waitForOrder(backend, posReference, {
-        timeoutMs: 60_000,
-        companyId: inspection.company.id,
-        configId: inspection.config.id,
-    });
-    assertOrderMatchesSale(order, {
-        documentType: sale.documentType,
-        document: sale.document,
-        expectedProductTotal: inspection.product.listPrice,
-    });
+    const posReference = order.pos_reference;
     if (env.expectFiscalStatus) {
         await waitForExpectedFiscalStatus(backend, order.pos_reference, env.expectFiscalStatus);
     }
