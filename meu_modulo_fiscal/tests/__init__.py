@@ -36,3 +36,7 @@ from . import test_sigilo_fornecedores_compras
 from . import test_sigilo_fornecedores_criacao
 # PIVOT 12/12: menus-raiz restaurados ao groups_id nativo.
 from . import test_menus_nativos_restaurados
+
+# Lane 03: persistência do PDV pelo percurso nativo do core 18
+# (sync_from_ui → _process_order → read_pos_data) e upgrade idempotente.
+from . import test_pdv_sincronizacao_nativa

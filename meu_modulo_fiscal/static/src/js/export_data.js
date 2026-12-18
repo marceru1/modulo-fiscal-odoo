@@ -1,42 +1,35 @@
 /** @odoo-module */
+/**
+ * Extensão do pedido do PDV (Odoo 18) para os totais e o cupom.
+ *
+ * Persistência (spec §1 — percurso nativo):
+ *   - `PosOrder` é um modelo relacional do core; `serialize({ orm: true })`
+ *     (related_models.js:190-260) percorre `modelFields` e envia todos os
+ *     campos armazenados para `pos.order.sync_from_ui`
+ *     (pos_store.js:1223-1225) → `_process_order` (pos_order.py:67) → ORM.
+ *   - `modelFields` vêm de `_load_pos_data_relations` (pos_session.py:105),
+ *     filtrados por `_load_pos_data_fields` (pos_load_mixin.py:10). Em
+ *     `pos.order` o mixin devolve [] e a lista vazia significa TODOS os campos
+ *     (spec §1), então os x_* já entram na leitura e na volta do RPC
+ *     (`read_pos_data`, pos_order.py:1134).
+ *   - A persistência local usa o mesmo `record.serialize()`
+ *     (data_service.js:139).
+ *
+ * Hooks legados aposentados: `export_as_JSON` e `init_from_JSON` não existem
+ * no core 18.0 (0 ocorrências nos 610 addons da árvore) e não têm chamador;
+ * mantê-los só criava um `super` inexistente à espera de um clique. Para que
+ * um campo novo do operador persista, basta ele ser campo armazenado de
+ * `pos.order` — não há mais lista manual de sincronização.
+ *
+ * `export_for_printing` permanece: é o contrato do recibo. O core chama
+ * `order.export_for_printing(...)` em `pos_store.js:1584` (getPrintingData) e
+ * o XML `order_receipt.xml` lê o dict retornado.
+ */
 
 import { PosOrder } from "@point_of_sale/app/models/pos_order";
 import { patch } from "@web/core/utils/patch";
 
 patch(PosOrder.prototype, {
-
-    /**
-     * @override
-     * Chamado toda vez que o Odoo recarrega os dados do Banco (PostgreSQL) para a Memória (Navegador).
-     * Ocorre principalmente no refresh da página (F5) ou fechamento de caixa, permitindo 
-     * não perder os dados fiscais injetados que são desenhados na UI.
-     * 
-     * @param {Object} json Payload nativo reconstruido pelo env.services.orm
-     */
-    init_from_JSON(json) {
-        super.init_from_JSON(...arguments);
-
-        Object.assign(this, {
-            x_fiscal_mensagem: json.x_fiscal_mensagem || "",
-            x_fiscal_status: json.x_fiscal_status || "",
-            x_fiscal_chave: json.x_fiscal_chave || "",
-            x_fiscal_qrcode_url: json.x_fiscal_qrcode_url || "",
-            x_fiscal_url_consulta: json.x_fiscal_url_consulta || "",
-            x_fiscal_url_xml: json.x_fiscal_url_xml || "",
-            x_fiscal_url_pdf: json.x_fiscal_url_pdf || "",
-            x_fiscal_numero: json.x_fiscal_numero || "",
-            x_fiscal_serie: json.x_fiscal_serie || "",
-            x_fiscal_protocolo: json.x_fiscal_protocolo || "",
-            x_fiscal_qrcode_b64: json.x_fiscal_qrcode_b64 || "",
-            x_fiscal_offline: Boolean(json.x_fiscal_offline),
-            x_confirmacao_venda: json.x_confirmacao_venda,
-            x_cpf_nota: json.x_cpf_nota,
-            x_cnpj_nota: json.x_cnpj_nota,
-            x_amount_other_value: json.x_amount_other_value || 0.0,
-            x_discount_value: json.x_discount_value || 0.0,
-            x_contingencia_payload: json.x_contingencia_payload || "",
-        });
-    },
 
     /**
      * Patch no getter taxTotals para adicionar o acréscimo (surtaxa)
@@ -65,34 +58,13 @@ patch(PosOrder.prototype, {
 
     /**
      * @override
-     * Disparado quando a venda finaliza e o Odoo envia os dados do Frontend (UI/Caixa) 
-     * para o Backend Odoo Python (models/pos_order.py).
-     * 
-     * @returns {Object} JSON estruturado com os dados injetáveis nativos + os customizados.
-     */
-    export_as_JSON() {
-        const json = super.export_as_JSON();
-
-        // Envia as decisões do operador pro Banco de Dados
-        json.x_cpf_nota = this.x_cpf_nota || "";
-        json.x_cnpj_nota = this.x_cnpj_nota || "";
-        json.x_confirmacao_venda = !!this.x_confirmacao_venda;
-        json.x_amount_other_value = this.x_amount_other_value || 0.0;
-        json.x_discount_value = this.x_discount_value || 0.0;
-        json.x_contingencia_payload = this.x_contingencia_payload || "";
-
-        return json;
-    },
-
-    /**
-     * @override
      * Chamado na Tela de Recibo, monta o dicionário que o XML `order_receipt.xml`
      * consegue ler para imprimir o cupom térmico (DANFE NFC-e).
      * Aqui tratamos a lógica visual de contagem, mascara de linhas e renderização do QR Code em Base64.
      */
     export_for_printing() {
         const result = super.export_for_printing(...arguments);
-        
+
         const orderlines = this.get_orderlines();
         let qtd_itens = 0;
 
@@ -154,7 +126,7 @@ patch(PosOrder.prototype, {
             metodos: metodos,
         };
 
-        // Regra de Exibição do QR Code 
+        // Regra de Exibição do QR Code
         // Em notas online (100) usa-se a URL, porém em contingência OFFLINE Focus
         // Usa-se um Code Base64 criptografado internamente
         let qrcodeFinal = this.x_fiscal_qrcode_url;
@@ -175,8 +147,8 @@ patch(PosOrder.prototype, {
             status: this.x_fiscal_status || "",
             chave: chaveFinal,
             chave_formatada: chaveFormatada,
-            qrcode_b64: this.x_fiscal_qrcode_b64 || "", 
-            qrcode_url: qrcodeFinal, 
+            qrcode_b64: this.x_fiscal_qrcode_b64 || "",
+            qrcode_url: qrcodeFinal,
             url_consulta: this.x_fiscal_url_consulta || "",
             url_xml: this.x_fiscal_url_xml || "",
             url_pdf: this.x_fiscal_url_pdf || "",
@@ -199,9 +171,9 @@ patch(PosOrder.prototype, {
         result.x_cnpj_nota = this.x_cnpj_nota;
         result.x_confirmacao_venda = this.x_confirmacao_venda;
         result.x_amount_other_value = this.x_amount_other_value || 0.0;
-        
+
         result.cashier = result.cashier || (this.cashier ? this.cashier.name : null);
-        
+
         const my_company = this.company;
         result.empresa = {
             nome: my_company.name || "",
