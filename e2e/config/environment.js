@@ -38,6 +38,12 @@ const DEFAULTS = {
     ODOO_E2E_PAYMENT_METHOD: 'E2E Dinheiro',
     ODOO_E2E_CPF: '52998224725',
     ODOO_E2E_CNPJ: '11222333000181',
+    // Documentos com zero à esquerda (PDV-02). Não pertencem aos clientes
+    // provisionados: o popup fiscal não exige parceiro, apenas um documento
+    // válido. O cenário usa estes valores para provar que o PDV não descarta o
+    // zero inicial ao gravar x_cpf_nota/x_cnpj_nota.
+    ODOO_E2E_CPF_LEADING_ZERO: '01234567890',
+    ODOO_E2E_CNPJ_LEADING_ZERO: '01234567000195',
     ODOO_E2E_FISCAL_WAIT_MS: '60000',
     ODOO_E2E_MAX_PROVISION_AGE_MINUTES: '1440',
 };
@@ -366,6 +372,23 @@ function loadEnvironment(options = {}) {
         );
     }
 
+    const cpfLeadingZero = String(raw.ODOO_E2E_CPF_LEADING_ZERO).replace(/\D/g, '');
+    if (!isValidCpf(cpfLeadingZero) || !cpfLeadingZero.startsWith('0')) {
+        throw new EnvironmentError(
+            'CPF_LEADING_ZERO_INVALID',
+            'ODOO_E2E_CPF_LEADING_ZERO precisa ser um CPF válido que comece com 0 ' +
+                '(o cenário PDV-02 prova que o zero inicial sobrevive ao fluxo).'
+        );
+    }
+    const cnpjLeadingZero = String(raw.ODOO_E2E_CNPJ_LEADING_ZERO).replace(/\D/g, '');
+    if (!isValidCnpj(cnpjLeadingZero) || !cnpjLeadingZero.startsWith('0')) {
+        throw new EnvironmentError(
+            'CNPJ_LEADING_ZERO_INVALID',
+            'ODOO_E2E_CNPJ_LEADING_ZERO precisa ser um CNPJ válido que comece com 0 ' +
+                '(o cenário PDV-02 prova que o zero inicial sobrevive ao fluxo).'
+        );
+    }
+
     const expectFiscalStatus = String(raw.ODOO_E2E_EXPECT_FISCAL_STATUS || '').trim();
     if (
         expectFiscalStatus &&
@@ -401,6 +424,8 @@ function loadEnvironment(options = {}) {
         paymentMethodName: String(raw.ODOO_E2E_PAYMENT_METHOD).trim(),
         cpf,
         cnpj,
+        cpfLeadingZero,
+        cnpjLeadingZero,
         cleanup: parseBoolean(raw.ODOO_E2E_CLEANUP, 'ODOO_E2E_CLEANUP'),
         headed: parseBoolean(raw.ODOO_E2E_HEADED, 'ODOO_E2E_HEADED'),
         allowProduction: parseBoolean(

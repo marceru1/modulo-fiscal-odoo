@@ -18,6 +18,8 @@ const ORDER_FIELDS = [
     'pos_reference',
     'state',
     'amount_total',
+    'amount_paid',
+    'amount_return',
     'date_order',
     'company_id',
     'config_id',
@@ -108,6 +110,135 @@ async function waitForOrder(rpc, posReference, options = {}) {
 }
 
 /**
+ * Instante atual no formato que o ORM aceita em domínio de `create_date`
+ * (UTC, sem `T`/`Z`). Capturado ANTES da venda para recortar a janela do
+ * cenário quando ainda não há `pos_reference` (a tela de recibo pode estar
+ * bloqueada aguardando o retorno fiscal).
+ * @returns {string}
+ */
+function nowForDomain() {
+    return new Date().toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/**
+ * Espera o pedido pago/finalizado a partir dos dados que o PDV grava antes da
+ * tela de recibo (documento e decisão fiscal). É a evidência de "venda + pedido
+ * pago + backend" mesmo quando o recibo depende do middleware: o teste anota o
+ * pedido ANTES de esperar o cupom, então uma execução em DEV com middleware
+ * parado deixa registrado se o bloqueio é só da tela.
+ *
+ * Filtra por empresa/caixa, janela de criação e pelo documento do consumidor.
+ * `documentField` nulo significa venda sem documento (os dois campos vazios).
+ *
+ * @param {import('./odoo-rpc').OdooRpc} rpc
+ * @param {{
+ *   documentField?: 'x_cpf_nota'|'x_cnpj_nota'|null,
+ *   document?: string,
+ *   fiscal?: boolean,
+ *   createdAfter: string,
+ *   companyId?: number,
+ *   configId?: number,
+ *   timeoutMs?: number
+ * }} options
+ */
+async function waitForOrderByDocument(rpc, options) {
+    const timeoutMs = options.timeoutMs || 60_000;
+    const domain = [['state', 'in', ['paid', 'done', 'invoiced']]];
+    if (options.companyId) {
+        domain.push(['company_id', '=', options.companyId]);
+    }
+    if (options.configId) {
+        domain.push(['config_id', '=', options.configId]);
+    }
+    if (options.createdAfter) {
+        domain.push(['create_date', '>=', options.createdAfter]);
+    }
+    if (typeof options.fiscal === 'boolean') {
+        domain.push(['x_confirmacao_venda', '=', options.fiscal]);
+    }
+    if (options.documentField && options.document) {
+        domain.push([options.documentField, '=', options.document]);
+        // O campo anterior precisa estar limpo na MESMA venda (PDV-02).
+        const otherField =
+            options.documentField === 'x_cpf_nota' ? 'x_cnpj_nota' : 'x_cpf_nota';
+        domain.push([otherField, 'in', [false, '']]);
+    } else {
+        domain.push(['x_cpf_nota', 'in', [false, '']], ['x_cnpj_nota', 'in', [false, '']]);
+    }
+
+    let order = null;
+    let lastError = null;
+    try {
+        await expect
+            .poll(
+                async () => {
+                    try {
+                        const rows = await rpc.searchRead('pos.order', domain, ORDER_FIELDS, {
+                            limit: 2,
+                            order: 'id desc',
+                        });
+                        if (rows.length > 1) {
+                            throw new Error(
+                                'Mais de um pedido bate com a janela/documento do cenário; ' +
+                                    'rode a limpeza opt-in (ODOO_E2E_CLEANUP=1) na base de teste.'
+                            );
+                        }
+                        order = rows[0] || null;
+                        lastError = null;
+                    } catch (error) {
+                        lastError = error;
+                        return false;
+                    }
+                    return order !== null;
+                },
+                { timeout: timeoutMs, intervals: [500, 1_000] }
+            )
+            .toBe(true);
+    } catch {
+        throw new Error(
+            `Pedido da venda (documento/janela) não apareceu no backend em ${timeoutMs}ms.` +
+                (lastError ? ` Último erro: ${lastError.message}` : '')
+        );
+    }
+    return order;
+}
+
+/**
+ * Espera o status fiscal persistido (usado por PDV-01/PDV-02 quando
+ * ODOO_E2E_EXPECT_FISCAL_STATUS está definido). Mesmo padrão de polling do
+ * restante da suíte; o timeout é teto.
+ * @param {import('./odoo-rpc').OdooRpc} rpc
+ * @param {string} posReference
+ * @param {string} expectedStatus
+ */
+async function waitForExpectedFiscalStatus(rpc, posReference, expectedStatus) {
+    await expect
+        .poll(
+            async () => {
+                const current = await findOrderByReference(rpc, posReference);
+                return current ? current.x_fiscal_status : null;
+            },
+            { timeout: 90_000, intervals: [2_000, 5_000] }
+        )
+        .toBe(expectedStatus);
+}
+
+/**
+ * Lê as linhas de pagamento do pedido (valor e meio), para asserções
+ * independentes de total/troco entre PDV, backend e cupom.
+ * @param {import('./odoo-rpc').OdooRpc} rpc
+ * @param {number} orderId
+ */
+async function readOrderPayments(rpc, orderId) {
+    return rpc.searchRead(
+        'pos.payment',
+        [['pos_order_id', '=', orderId]],
+        ['amount', 'payment_method_id', 'name'],
+        { limit: 10, order: 'id asc' }
+    );
+}
+
+/**
  * Confere os campos fiscais e comerciais do pedido contra o documento usado.
  * @param {object} order
  * @param {{documentType: 'cpf'|'cnpj', document: string, expectedProductTotal: number}} expectation
@@ -157,13 +288,27 @@ function assertOrderMatchesSale(order, expectation) {
  * @param {string} beforeIso
  */
 async function cleanupPreviousOrders(rpc, env, inspection, beforeIso) {
+    // Todos os documentos sintéticos usados pela suíte (fixtures + os do PDV-02
+    // com zero à esquerda). A limpeza continua fechada: só pedidos do MESMO
+    // caixa/empresa, criados antes desta execução.
+    const documents = [
+        ...new Set(
+            [env.cpf, env.cnpj, env.cpfLeadingZero, env.cnpjLeadingZero].filter(Boolean)
+        ),
+    ];
+    const documentLeaves = documents.flatMap((document) => [
+        ['x_cpf_nota', '=', document],
+        ['x_cnpj_nota', '=', document],
+    ]);
+    if (!documentLeaves.length) {
+        return { deleted: 0, ids: [] };
+    }
     const domain = [
         ['company_id', '=', inspection.company.id],
         ['config_id', '=', inspection.config.id],
         ['create_date', '<', beforeIso],
-        '|',
-        ['x_cpf_nota', '=', env.cpf],
-        ['x_cnpj_nota', '=', env.cnpj],
+        ...Array(documentLeaves.length - 1).fill('|'),
+        ...documentLeaves,
     ];
     const ids = await rpc.callKw('pos.order', 'search', [domain]);
     if (!ids.length) {
@@ -233,7 +378,11 @@ module.exports = {
     assertOrderMatchesSale,
     cleanupPreviousOrders,
     findOrderByReference,
+    nowForDomain,
     openOrderInBackend,
     readOrderNameFromForm,
+    readOrderPayments,
+    waitForExpectedFiscalStatus,
     waitForOrder,
+    waitForOrderByDocument,
 };

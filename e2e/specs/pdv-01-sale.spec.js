@@ -29,9 +29,9 @@ const {
 } = require('../support/pos');
 const {
     assertOrderMatchesSale,
-    findOrderByReference,
     openOrderInBackend,
     readOrderNameFromForm,
+    waitForExpectedFiscalStatus,
     waitForOrder,
 } = require('../support/orders');
 
@@ -91,22 +91,6 @@ function annotateSale(order, env, inspection, sale, steps = {}) {
     void env;
 }
 
-/**
- * @param {object} order
- * @param {string} expectedStatus
- */
-async function waitForExpectedFiscalStatus(backend, order, expectedStatus) {
-    await expect
-        .poll(
-            async () => {
-                const current = await findOrderByReference(backend, order.pos_reference);
-                return current ? current.x_fiscal_status : null;
-            },
-            { timeout: 90_000, intervals: [2_000, 5_000] }
-        )
-        .toBe(expectedStatus);
-}
-
 test('PDV-01 venda fiscal online com CPF, backend e reimpressão', async ({
     page,
     backend,
@@ -129,7 +113,7 @@ test('PDV-01 venda fiscal online com CPF, backend e reimpressão', async ({
         expectedProductTotal: inspection.product.listPrice,
     });
     if (env.expectFiscalStatus) {
-        await waitForExpectedFiscalStatus(backend, order, env.expectFiscalStatus);
+        await waitForExpectedFiscalStatus(backend, order.pos_reference, env.expectFiscalStatus);
     }
 
     const printed = await printReceiptFromScreen(page);
@@ -175,7 +159,7 @@ test('PDV-01 venda fiscal online com CNPJ e consulta no backend', async ({
         expectedProductTotal: inspection.product.listPrice,
     });
     if (env.expectFiscalStatus) {
-        await waitForExpectedFiscalStatus(backend, order, env.expectFiscalStatus);
+        await waitForExpectedFiscalStatus(backend, order.pos_reference, env.expectFiscalStatus);
     }
 
     const printed = await printReceiptFromScreen(page);

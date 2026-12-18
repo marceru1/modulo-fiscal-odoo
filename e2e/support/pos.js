@@ -151,39 +151,66 @@ async function goToPayment(page) {
 }
 
 /**
- * Seleciona o meio de pagamento e valida. O core preenche o valor restante ao
- * clicar no método.
+ * Seleciona o meio de pagamento (o core preenche o valor restante ao clicar).
+ * O card do meio é um div do core (`.paymentmethod`), sem role de botão — por
+ * isso o CSS ancorado no source de payment_screen.xml.
  * @param {import('@playwright/test').Page} page
  * @param {string} paymentMethodName
  */
-async function payAndValidate(page, paymentMethodName) {
+async function selectPaymentMethod(page, paymentMethodName) {
     const method = page
         .locator('.payment-screen .paymentmethod')
         .filter({ hasText: paymentMethodName })
         .first();
     await method.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
     await method.click();
+}
+
+/**
+ * Aciona o botão nativo "Validate" da PaymentScreen.
+ * @param {import('@playwright/test').Page} page
+ */
+async function validatePayment(page) {
     const validate = page.locator('.payment-screen .validation-button.next');
     await validate.waitFor({ state: 'visible', timeout: 15_000 });
     await validate.click();
 }
 
 /**
- * Responde "Sim" ao popup "Deseja confirmar a venda?" (ConfirmSalePopup,
- * subclasse do SelectionPopup do core).
  * @param {import('@playwright/test').Page} page
+ * @param {string} paymentMethodName
  */
+async function payAndValidate(page, paymentMethodName) {
+    await selectPaymentMethod(page, paymentMethodName);
+    await validatePayment(page);
+}
+
+/**
+ * Responde ao popup "Deseja confirmar a venda?" (ConfirmSalePopup, subclasse do
+ * SelectionPopup do core). Os itens são `button` (selection_popup.xml), então o
+ * locator é por papel + nome acessível — o rótulo é traduzido (Sim/Yes,
+ * Não/No) conforme o idioma da sessão.
+ * @param {import('@playwright/test').Page} page
+ * @param {boolean} emitFiscal true = Sim (emite NFC-e); false = Não
+ */
+async function confirmSale(page, emitFiscal) {
+    const dialog = page.locator('.modal').first();
+    await dialog.waitFor({ state: 'visible', timeout: 30_000 });
+    const label = emitFiscal ? /^\s*(Sim|Yes)\s*$/i : /^\s*(Não|No)\s*$/i;
+    const option = dialog.getByRole('button', { name: label }).first();
+    await option.waitFor({ state: 'visible', timeout: 30_000 });
+    await option.click();
+    await option.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => {});
+}
+
+/** Venda fiscal: "Sim" no popup de decisão. */
 async function confirmFiscalSale(page) {
-    const items = page.locator('.modal .selection-item');
-    await items.first().waitFor({ state: 'visible', timeout: 30_000 });
-    const yes = items.filter({ hasText: /^\s*(Sim|Yes)\s*$/i }).first();
-    if (await yes.count()) {
-        await yes.click();
-    } else {
-        // Ordem do core: item 0 = Sim, item 1 = Não (confirm_popup.js).
-        await items.first().click();
-    }
-    await items.first().waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => {});
+    await confirmSale(page, true);
+}
+
+/** Venda não fiscal: "Não" no popup de decisão (sem NFC-e). */
+async function confirmNonFiscalSale(page) {
+    await confirmSale(page, false);
 }
 
 /**
@@ -209,6 +236,168 @@ async function enterConsumerDocument(page, documentDigits) {
     await confirm.waitFor({ state: 'attached', timeout: 10_000 });
     await confirm.click();
     await input.waitFor({ state: 'hidden', timeout: 30_000 }).catch(() => {});
+}
+
+/**
+ * Confirma o popup de documento SEM preencher nada (consumidor final sem
+ * identificação). O botão "Confirmar" fica habilitado com o campo vazio —
+ * `docValido` é true para vazio em cpf_input_popup.js. Usa o mesmo escopo do
+ * helper acima (Dialog do Owl não expõe role/aria).
+ * @param {import('@playwright/test').Page} page
+ */
+async function confirmConsumerDocumentEmpty(page) {
+    const input = page.locator('.modal input.form-control').first();
+    await input.waitFor({ state: 'visible', timeout: 30_000 });
+    const confirm = page.locator('.modal .modal-footer button.btn-primary').first();
+    await confirm.waitFor({ state: 'visible', timeout: 10_000 });
+    await confirm.click();
+    await input.waitFor({ state: 'hidden', timeout: 30_000 }).catch(() => {});
+}
+
+/**
+ * Sai da tela de recibo para uma nova venda na MESMA sessão do caixa (botão
+ * nativo "New Order" — receipt_screen.xml, `button[name="done"]`).
+ * @param {import('@playwright/test').Page} page
+ */
+async function startNewOrder(page) {
+    const newOrder = page
+        .locator('.receipt-screen')
+        .getByRole('button', { name: /^\s*New Order\s*$/i })
+        .first();
+    await newOrder.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
+    await newOrder.click();
+    await page.locator('.product-screen').waitFor({ state: 'visible', timeout: UI_TIMEOUT });
+}
+
+/**
+ * Digita um valor no Numpad do Odoo (componente do core). O NumberPopup e a
+ * PaymentScreen não têm input: o buffer numérico é alimentado pelos botões do
+ * Numpad (numpad.js → number_buffer.sendKey). Por isso clicar nos dígitos é o
+ * caminho do usuário — e mais estável que teclado, que depende do elemento
+ * focado. O separador decimal varia com o locale, daí o regex.
+ * @param {import('@playwright/test').Locator} scope
+ * @param {string} value
+ */
+async function pressNumpad(scope, value) {
+    const numpad = scope.locator('.numpad').first();
+    await numpad.waitFor({ state: 'visible', timeout: 15_000 });
+    for (const char of String(value)) {
+        const name = /[0-9]/.test(char) ? char : /^[.,]$/;
+        await numpad
+            .getByRole('button', { name, exact: typeof name === 'string' })
+            .first()
+            .click();
+    }
+}
+
+/**
+ * Abre "Acréscimo"/"Desconto" na PaymentScreen e digita o valor no NumberPopup
+ * do core. O valor entra uma única vez e zera as linhas de pagamento já
+ * existentes (valor_popup_helper.js).
+ * @param {import('@playwright/test').Page} page
+ * @param {'Acréscimo'|'Desconto'} label
+ * @param {string} amountText valor exibido no popup (ex.: "0.35")
+ */
+async function applyAdjustment(page, label, amountText) {
+    const button = page.getByRole('button', { name: new RegExp(`^\\s*${label}`, 'i') }).first();
+    await button.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
+    await button.click();
+    const dialog = page.locator('.modal').first();
+    await dialog.waitFor({ state: 'visible', timeout: 15_000 });
+    await pressNumpad(dialog, amountText);
+    await dialog.getByRole('button', { name: /^(Ok|Confirmar)$/i }).first().click();
+    await dialog.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => {});
+}
+
+/**
+ * Seleciona a linha de pagamento e substitui o valor pelo texto informado
+ * (usado para pagar em dinheiro acima do total e gerar troco).
+ * @param {import('@playwright/test').Page} page
+ * @param {string} amountText
+ */
+async function setSelectedPaymentAmount(page, amountText) {
+    const line = page.locator('.payment-screen .paymentline .payment-infos').first();
+    await line.waitFor({ state: 'visible', timeout: 15_000 });
+    await line.click();
+    await pressNumpad(page.locator('.payment-screen'), amountText);
+}
+
+/**
+ * Lê os valores que a PaymentScreen do core exibe. As classes vêm de
+ * payment_screen.xml / payment_status.xml (`total`, `payment-status-remaining`,
+ * `payment-status-change`); o Dialog/Numpad do Owl não publica labels ARIA,
+ * então o CSS ancorado no source é o seletor possível.
+ * @param {import('@playwright/test').Page} page
+ */
+async function readPaymentStatus(page) {
+    const total = page.locator('.payment-screen .total').first();
+    await total.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
+    const remaining = page.locator('.payment-screen .payment-status-remaining .amount').first();
+    const change = page.locator('.payment-screen .payment-status-change .amount').first();
+    return {
+        totalText: (await total.innerText()).trim(),
+        remainingText: (await remaining.count()) ? (await remaining.innerText()).trim() : null,
+        changeText: (await change.count()) ? (await change.innerText()).trim() : null,
+    };
+}
+
+/**
+ * Converte um texto monetário do Odoo (R$ 10.07, R$ 10,07, -R$ 1,00) em número.
+ * Aceita separador decimal "." ou "," (a suíte roda em locale en-US, mas o
+ * ambiente pode variar). Valores da suíte são < 1000, então não há ambiguidade
+ * de milhar.
+ * @param {string|null|undefined} text
+ * @returns {number|null}
+ */
+function parseCurrencyText(text) {
+    if (text == null) {
+        return null;
+    }
+    const cleaned = String(text).replace(/[^\d.,-]/g, '');
+    if (!cleaned) {
+        return null;
+    }
+    const lastComma = cleaned.lastIndexOf(',');
+    const lastDot = cleaned.lastIndexOf('.');
+    let normalized = cleaned;
+    if (lastComma > -1 && lastDot > -1) {
+        normalized =
+            lastComma > lastDot
+                ? cleaned.replace(/\./g, '').replace(',', '.')
+                : cleaned.replace(/,/g, '');
+    } else if (lastComma > -1) {
+        normalized = cleaned.replace(',', '.');
+    }
+    const value = Number.parseFloat(normalized);
+    return Number.isFinite(value) ? value : null;
+}
+
+const RECEIPT_TOTAL_PATTERNS = {
+    total: /VALOR TOTAL R\$[\s:]*(-?\d[\d.,]*)/i,
+    amountToPay: /VALOR A PAGAR R\$[\s:]*(-?\d[\d.,]*)/i,
+    discount: /DESCONTO\s+(-?\d[\d.,]*)/i,
+    surcharge: /ACRÉSCIMO\s+(-?\d[\d.,]*)/i,
+    change: /TROCO\s+(-?\d[\d.,]*)/i,
+};
+
+/**
+ * Extrai os totais do cupom renderizado (order_receipt.xml). Cada valor é
+ * comparado de forma independente pelo teste — nada de olhar só o agregado.
+ * @param {string} receiptText
+ */
+function readReceiptTotals(receiptText) {
+    const text = String(receiptText || '');
+    const pick = (pattern) => {
+        const match = text.match(pattern);
+        return match ? parseCurrencyText(match[1]) : null;
+    };
+    return {
+        total: pick(RECEIPT_TOTAL_PATTERNS.total),
+        amountToPay: pick(RECEIPT_TOTAL_PATTERNS.amountToPay),
+        discount: pick(RECEIPT_TOTAL_PATTERNS.discount),
+        surcharge: pick(RECEIPT_TOTAL_PATTERNS.surcharge),
+        change: pick(RECEIPT_TOTAL_PATTERNS.change),
+    };
 }
 
 /**
@@ -246,12 +435,12 @@ async function printReceiptFromScreen(page) {
 }
 
 /**
- * Reimpressão pelo menu "Orders" do PDV (TicketScreen), para um pedido já
- * sincronizado. Verifica o renderer e a chamada de impressão.
+ * Abre a lista de pedidos do PDV pelo menu burger → Orders.
+ * O botão do menu é um ícone sem nome acessível (navbar do core) e o item é um
+ * dropdown do core; CSS ancorado no source (pos_navbar/navbar.xml).
  * @param {import('@playwright/test').Page} page
- * @param {string} posReference
  */
-async function reprintFromTicketScreen(page, posReference) {
+async function openTicketScreen(page) {
     const burger = page.locator('.pos-rightheader button:has(.fa-bars)').first();
     await burger.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
     await burger.click();
@@ -261,20 +450,53 @@ async function reprintFromTicketScreen(page, posReference) {
         .first();
     await ordersItem.waitFor({ state: 'visible', timeout: 15_000 });
     await ordersItem.click();
-
     await page.locator('.ticket-screen').waitFor({ state: 'visible', timeout: UI_TIMEOUT });
-    const search = page.locator('.ticket-screen .pos-search-bar input').first();
-    if (await search.isVisible().catch(() => false)) {
+}
+
+/**
+ * Seleciona o filtro "Paid" do TicketScreen. O filtro padrão mostra só ordens
+ * ativas; pedidos finalizados vêm de `search_paid_order_ids` quando o filtro
+ * SYNCED é escolhido (ticket_screen.js: `_getFilterOptions` + `_fetchSyncedOrders`).
+ * O controle é um div com classe btn no SearchBar do core (sem role), por isso
+ * o CSS ancorado no source.
+ * @param {import('@playwright/test').Page} page
+ */
+async function selectPaidOrdersFilter(page) {
+    const filter = page.locator('.ticket-screen .pos-search-bar .filter').first();
+    await filter.waitFor({ state: 'visible', timeout: 15_000 });
+    await filter.click();
+    const option = page
+        .locator('.ticket-screen .search .options .dropdown-item')
+        .filter({ hasText: /^\s*(Paid|Pago)\s*$/i })
+        .first();
+    await option.waitFor({ state: 'visible', timeout: 15_000 });
+    await option.click();
+}
+
+/**
+ * Reimpressão pelo menu "Orders" do PDV (TicketScreen), para um pedido já
+ * sincronizado. Escolhe o filtro Paid, busca pela referência e aciona o botão
+ * "Print Receipt" (receipt_screen/ticket_screen do core). Sem espera fixa: a
+ * busca emite o evento no Enter e a linha é aguardada por estado visível.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} posReference
+ */
+async function reprintFromTicketScreen(page, posReference) {
+    await openTicketScreen(page);
+    await selectPaidOrdersFilter(page);
+
+    const search = page.getByPlaceholder('Search Orders...');
+    if (await search.count()) {
         await search.fill(posReference);
-        await page.waitForTimeout(500);
+        await search.press('Enter');
     }
     const row = page.locator('.ticket-screen .order-row').filter({ hasText: posReference }).first();
     await row.waitFor({ state: 'visible', timeout: 30_000 });
     await row.click();
 
     const printButton = page
-        .locator('.ticket-screen button.control-button')
-        .filter({ has: page.locator('.fa-print') })
+        .locator('.ticket-screen')
+        .getByRole('button', { name: /Print Receipt/i })
         .first();
     await printButton.waitFor({ state: 'visible', timeout: 30_000 });
     const before = await printCallCount(page);
@@ -306,17 +528,31 @@ function extractOrderReference(receiptText) {
 
 module.exports = {
     addProduct,
+    applyAdjustment,
+    confirmConsumerDocumentEmpty,
     confirmFiscalSale,
+    confirmNonFiscalSale,
+    confirmSale,
     enterConsumerDocument,
     extractOrderReference,
     goToPayment,
     gotoPos,
     handleOpeningControl,
     installPrintSpy,
+    openTicketScreen,
+    parseCurrencyText,
     payAndValidate,
+    pressNumpad,
     printCallCount,
     printReceiptFromScreen,
+    readPaymentStatus,
+    readReceiptTotals,
     reprintFromTicketScreen,
+    selectPaidOrdersFilter,
+    selectPaymentMethod,
+    setSelectedPaymentAmount,
+    startNewOrder,
+    validatePayment,
     waitForPosShell,
     waitForReceipt,
 };
