@@ -13,6 +13,11 @@ from . import campos_fiscais
 from . import rastreio_produto
 from . import recursos_variantes
 from . import pos_order
+# Contingência/retorno fiscal do pedido, caixa e sessão em arquivos próprios
+# (spec §2: uma fronteira por arquivo).
+from . import pos_order_contingencia
+from . import pos_config
+from . import pos_session
 from . import consulta_vendas_caixa_dia
 from . import tabela_ncm
 from . import ir_http
