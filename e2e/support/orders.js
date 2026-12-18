@@ -20,6 +20,10 @@ const ORDER_FIELDS = [
     'amount_total',
     'amount_paid',
     'amount_return',
+    // Ajustes de valor que compõem o amount_total (pos_order.py: acréscimo =
+    // vOutro, desconto = vDesc); o PDV-03 os confere no backend.
+    'x_amount_other_value',
+    'x_discount_value',
     'date_order',
     'company_id',
     'config_id',
