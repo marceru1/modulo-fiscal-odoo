@@ -50,28 +50,14 @@ class PosSession(models.Model):
     # ==========================================================
     # HELPERS DO RECEBIMENTO
     # ==========================================================
-    def _loader_params_pos_order(self):
-        params = super()._loader_params_pos_order()
-        params['search_params']['fields'].extend([
-            'x_fiscal_status',
-            'x_fiscal_mensagem',
-            'x_fiscal_chave',
-            'x_fiscal_qrcode_url',
-            'x_fiscal_url_consulta',
-            'x_fiscal_url_xml',
-            'x_fiscal_url_pdf',
-            'x_fiscal_offline',
-            'x_fiscal_numero',
-            'x_fiscal_serie',
-            'x_fiscal_protocolo',
-            'x_fiscal_qrcode_b64',
-            'x_cpf_nota',
-            'x_cnpj_nota',
-            'x_contingencia_payload',
-            'x_amount_other_value',
-            'x_discount_value',
-        ])
-        return params
+    # Sem `_loader_params_pos_order`: o core 18 não define `_loader_params*`
+    # em point_of_sale/models/. Nos 610 addons da árvore só há o override
+    # morto `pos_mercado_pago/models/pos_session.py:8`, que também não tem
+    # chamador — ou seja, nada invoca `super()._loader_params_pos_order()`.
+    # A lista de campos do pedido que volta ao
+    # navegador é `_load_pos_data_fields` (pos_load_mixin.py:10), herdada vazia
+    # por `pos.order` — vazio = todos os campos, o que já inclui os x_* sem
+    # precisar de lista manual (spec §1; pos_session.py `read_pos_data`).
 
     def _load_pos_data(self, data):
         """
@@ -79,8 +65,8 @@ class PosSession(models.Model):
 
         Usa o high-water mark persistido no pos.config (DEC-011) como fonte primária,
         com scan de segurança no pos.order como fallback. Isso garante que mesmo
-        orders cujo x_fiscal_numero foi escrito pelo callback do middleware (e não
-        pelo _order_fields) sejam contabilizadas.
+        orders cujo x_fiscal_numero foi escrito só pelo callback do middleware
+        (fora do create/write do sync) sejam contabilizadas.
 
         DEC-010 | DEC-011 | ERROR-008 | ERROR-010
         """

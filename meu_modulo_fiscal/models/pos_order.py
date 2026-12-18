@@ -133,36 +133,14 @@ class PosOrder(models.Model):
         digits=(16, 2),
         help="Desconto em valor fixo aplicado na venda — mapeia para vDesc do XML SEFAZ.",
     )
-    @api.model
-    def _order_fields(self, ui_order):
-        """
-        Interpreta e intercepta os dados disparados do Browser pelo Odoo JS (Owl) 
-        antes que o Odoo os salve no Python/Postgres.
-
-        IMPORTANTE: Todos os campos fiscais da contingência offline precisam ser
-        sincronizados aqui. Sem isso, x_fiscal_numero fica NULL no banco e o seed
-        de numeração retorna 0 ao abrir novo browser (causa raiz do ERROR-010).
-        """
-        vals = super(PosOrder, self)._order_fields(ui_order)
-        
-        campos_para_sincronizar = [
-            'x_cpf_nota', 'x_cnpj_nota', 'x_contingencia_payload',
-            'x_fiscal_numero', 'x_fiscal_serie', 'x_fiscal_status',
-            'x_fiscal_chave', 'x_fiscal_mensagem',
-            'x_fiscal_qrcode_url', 'x_fiscal_qrcode_b64',
-            'x_amount_other_value', 'x_discount_value',
-        ]
-        for campo in campos_para_sincronizar:
-            if campo in ui_order:
-                vals[campo] = ui_order.get(campo)
-                
-        if 'x_confirmacao_venda' in ui_order:
-            vals['x_confirmacao_venda'] = bool(ui_order.get('x_confirmacao_venda'))
-
-        if 'x_fiscal_offline' in ui_order:
-            vals['x_fiscal_offline'] = bool(ui_order.get('x_fiscal_offline'))
-
-        return vals
+    # Sem `_order_fields`: o core 18 não define nem chama esse hook. A
+    # persistência dos campos x_* é nativa — `serialize({ orm: true })`
+    # (related_models.js:190) percorre `modelFields`, que incluem todos os
+    # campos de `pos.order` porque `_load_pos_data_fields` herda do mixin e
+    # devolve [] (= todos); `sync_from_ui` → `_process_order` → `create`/`write`
+    # grava exatamente esse dict. Evidência de não-chamadores:
+    # addons/point_of_sale/models/pos_order.py:67 (sem `_order_fields`) e
+    # grep nos 610 addons da árvore 18.0 = 0 chamadas.
 
     def _compute_prices(self):
         """
