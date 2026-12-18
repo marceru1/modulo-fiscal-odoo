@@ -196,6 +196,13 @@ HTTP bruto ou documento completo do cliente.
   fixtures criados por execuções anteriores no mesmo caixa; se a sessão
   anterior foi fechada, a remoção pelo runner pode ser bloqueada — registre e
   limpe pelo shell na base de teste.
+- **Refinar o seletor do popup de CPF/CNPJ** (`enterConsumerDocument`): hoje é o
+  genérico `.modal input.form-control`, ancorado no source do addon mas nunca
+  visto em navegador. A primeira execução em DEV deve confirmar a
+  classe/placeholder do popup fiscal (`cpf_input_popup.js`); se o popup passar a
+  ter mais de um campo (ex.: seletor de tipo CPF/CNPJ), ajustar antes de reusar
+  o helper nas lanes seguintes (PDV-02 em diante). O refino é dependente de
+  runtime — não foi reescrito às cegas.
 
 ## Decisões desta lane
 
@@ -210,3 +217,9 @@ HTTP bruto ou documento completo do cliente.
 - **Impressão verificada no renderer + chamada de `window.print`.** O passo de
   impressão não depende de impressora física (aceite operacional fica para
   quando layout/driver mudarem).
+- **Sem espera fixa nos helpers do PDV.** A busca de produto aguarda a grade
+  refletir o filtro (contagem de cards) e a espera do pedido usa `expect.poll`
+  (mesmo padrão de `waitForExpectedFiscalStatus`); o timeout é apenas teto.
+- **Erro do runner sanitizado na evidência.** O campo `error` do
+  `e2e-evidence.*` passa por máscara de CPF/CNPJ e remoção de URL/header de
+  sessão antes de ser gravado, limitado a uma linha.

@@ -397,6 +397,12 @@ def ensure_pos_config(env, company, payment_method):
     vals = {
         "name": POS_CONFIG_NAME,
         "company_id": company.id,
+        # ATENCAO (runtime): esta lista SUBSTITUI os meios de pagamento do
+        # caixa, removendo qualquer outro meio ja configurado. Decisao
+        # deliberada para o caixa dedicado "E2E Playwright Caixa"; se esta base
+        # for compartilhada com outros roteiros que usem o MESMO caixa, a
+        # reconciliacao pode interferir neles. Revisar antes de rodar em base
+        # compartilhada (nao alterar as cegas).
         "payment_method_ids": [(6, 0, [payment_method.id])],
         "active": True,
         "module_pos_restaurant": False,
