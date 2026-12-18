@@ -12,8 +12,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { E2E_ROOT, loadEnvironment } = require('../config/environment');
-const { maskDocument } = require('../config/environment');
+const { E2E_ROOT, loadEnvironment, maskDocument } = require('../config/environment');
 
 function gitValue(args) {
     try {
@@ -47,7 +46,7 @@ function parseOrderAnnotations(test) {
         }
         try {
             const data = JSON.parse(annotation.description);
-            if (data.document) {
+            if (data.document && /^\d{11}$|^\d{14}$/.test(String(data.document))) {
                 data.document = maskDocument(data.document);
             }
             orders.push(data);
