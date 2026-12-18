@@ -25,6 +25,17 @@ const REQUIRED_GROUPS = [
 
 const CPF_PARTNER_REF = 'E2E-CPF';
 const CNPJ_PARTNER_REF = 'E2E-CNPJ';
+// Fixtures da conta a prazo (PDV-08). O limite vem do credit_limit nativo do
+// CONTATO; o saldo (credit) é lido pelo seam público `prazo_limite_credito`
+// (meu_modulo_fiscal/models/res_partner.py:232), o único que o caixa usa.
+const PRAZO_PARTNER_REF = 'E2E-PRAZO';
+const PRAZO_ZERADO_PARTNER_REF = 'E2E-PRAZO-ZERADO';
+const PRAZO_EXCEDIDO_PARTNER_REF = 'E2E-PRAZO-EXCEDIDO';
+const PRAZO_PARTNER_REFS = [
+    PRAZO_PARTNER_REF,
+    PRAZO_ZERADO_PARTNER_REF,
+    PRAZO_EXCEDIDO_PARTNER_REF,
+];
 
 function requireSingle(records, description) {
     if (records.length !== 1) {
@@ -216,6 +227,41 @@ async function inspectEnvironment(env) {
         );
     }
 
+    const prazoMethods = await rpc.searchRead(
+        'pos.payment.method',
+        [
+            ['name', '=', env.prazoPaymentMethodName],
+            ['company_id', '=', company.id],
+            ['active', '=', true],
+        ],
+        ['name', 'company_id', 'journal_id', 'split_transactions', 'type', 'active'],
+        { limit: 2 }
+    );
+    const prazoMethod = requireSingle(
+        prazoMethods,
+        `meio de pagamento "${env.prazoPaymentMethodName}" na empresa ${env.company}`
+    );
+    if (prazoMethod.type !== 'pay_later') {
+        throw new EnvironmentError(
+            'PAYMENT_METHOD_PRAZO_NOT_PAY_LATER',
+            `Meio "${prazoMethod.name}" com type=${prazoMethod.type}; o core deriva pay_later de ` +
+                'journal_id vazio. Ajuste o meio e rode o provisionamento.'
+        );
+    }
+    if (prazoMethod.journal_id) {
+        throw new EnvironmentError(
+            'PAYMENT_METHOD_PRAZO_HAS_JOURNAL',
+            `Meio "${prazoMethod.name}" com diário ${prazoMethod.journal_id[1]}; um diário cash/bank ` +
+                'mudaria o tipo para cash/bank. O provisionamento cria o meio a prazo sem diário.'
+        );
+    }
+    if (!config.payment_method_ids.includes(prazoMethod.id)) {
+        throw new EnvironmentError(
+            'PAYMENT_METHOD_PRAZO_NOT_IN_CONFIG',
+            `Meio a prazo ${prazoMethod.id} não está no caixa ${config.id}. Rode o provisionamento.`
+        );
+    }
+
     const products = await rpc.searchRead(
         'product.product',
         [
@@ -251,17 +297,22 @@ async function inspectEnvironment(env) {
         );
     }
 
+    const expectedRefs = [
+        CPF_PARTNER_REF,
+        CNPJ_PARTNER_REF,
+        ...PRAZO_PARTNER_REFS,
+    ];
     const partners = await rpc.searchRead(
         'res.partner',
-        [['ref', 'in', [CPF_PARTNER_REF, CNPJ_PARTNER_REF]]],
+        [['ref', 'in', expectedRefs]],
         ['name', 'ref', 'vat'],
-        { limit: 5 }
+        { limit: 10 }
     );
-    if (partners.length !== 2) {
+    if (partners.length !== expectedRefs.length) {
         throw new EnvironmentError(
             'PARTNER_FIXTURES_INCOMPLETE',
-            `Esperados 2 clientes sintéticos (${CPF_PARTNER_REF}, ${CNPJ_PARTNER_REF}); encontrados ${partners.length}. ` +
-                'Rode o provisionamento.'
+            `Esperados ${expectedRefs.length} clientes sintéticos (${expectedRefs.join(', ')}); ` +
+                `encontrados ${partners.length}. Rode o provisionamento.`
         );
     }
     const partnerByRef = Object.fromEntries(partners.map((partner) => [partner.ref, partner]));
@@ -282,6 +333,67 @@ async function inspectEnvironment(env) {
                 `Cliente ${ref} com ${label} diferente do configurado no runner.`
             );
         }
+    }
+
+    // Conta a prazo: o limite é do CONTATO e o saldo vem do seam com sudo —
+    // `credit_limit`/`credit` são restritos aos grupos de contabilidade, que a
+    // conta e2e não tem. O preflight falha ANTES da venda quando o fixture não
+    // produz o cenário: "E2E Prazo" precisa de folga para a venda de teste,
+    // "E2E Prazo Excedido" precisa ficar ABAIXO do preço do produto e
+    // "E2E Prazo Zerado" precisa bloquear sempre.
+    const prazoByRef = {};
+    for (const ref of PRAZO_PARTNER_REFS) {
+        const partner = partnerByRef[ref];
+        if (!partner) {
+            throw new EnvironmentError(
+                'PARTNER_FIXTURE_MISSING',
+                `Cliente sintético ${ref} não encontrado. Rode o provisionamento.`
+            );
+        }
+        const limite = await rpc.callKw('res.partner', 'prazo_limite_credito', [partner.id]);
+        prazoByRef[ref] = {
+            id: partner.id,
+            ref,
+            name: partner.name,
+            credit: Number(limite.credit || 0),
+            creditLimit: Number(limite.credit_limit || 0),
+        };
+    }
+    const productPrice = Number(product.list_price);
+    const prazo = prazoByRef[PRAZO_PARTNER_REF];
+    if (!(prazo.creditLimit > 0)) {
+        throw new EnvironmentError(
+            'PRAZO_LIMIT_MISSING',
+            `Parceiro ${prazo.ref} sem limite a prazo (credit_limit=${prazo.creditLimit}). ` +
+                'Rode o provisionamento.'
+        );
+    }
+    if (prazo.credit + productPrice > prazo.creditLimit + 0.005) {
+        throw new EnvironmentError(
+            'PRAZO_LIMIT_EXHAUSTED',
+            `Parceiro ${prazo.ref}: saldo ${prazo.credit.toFixed(2)} + venda de teste ` +
+                `${productPrice.toFixed(2)} excede o limite ${prazo.creditLimit.toFixed(2)}. ` +
+                'Execuções anteriores do PDV-08a somam saldo (faturas postadas) e o provisionamento ' +
+                'não apaga débito: aumente ODOO_E2E_PRAZO_LIMIT e rode o provisionamento, ou use um ' +
+                'parceiro de teste sem histórico.'
+        );
+    }
+    const prazoZerado = prazoByRef[PRAZO_ZERADO_PARTNER_REF];
+    if (prazoZerado.creditLimit > 0) {
+        throw new EnvironmentError(
+            'PRAZO_ZERO_LIMIT_INVALID',
+            `Parceiro ${prazoZerado.ref} com credit_limit=${prazoZerado.creditLimit}; ` +
+                'o cenário de bloqueio por limite zero exige 0. Rode o provisionamento.'
+        );
+    }
+    const prazoExcedido = prazoByRef[PRAZO_EXCEDIDO_PARTNER_REF];
+    if (!(prazoExcedido.creditLimit > 0 && prazoExcedido.creditLimit < productPrice - 0.005)) {
+        throw new EnvironmentError(
+            'PRAZO_EXCEDIDO_LIMIT_INVALID',
+            `Parceiro ${prazoExcedido.ref} com credit_limit=${prazoExcedido.creditLimit}; ` +
+                `o cenário exige 0 < limite < preço do produto (${productPrice.toFixed(2)}). ` +
+                'Rode o provisionamento.'
+        );
     }
 
     return {
@@ -313,6 +425,13 @@ async function inspectEnvironment(env) {
             name: paymentMethod.name,
             journal: paymentMethod.journal_id ? paymentMethod.journal_id[1] : null,
         },
+        prazoPaymentMethod: {
+            id: prazoMethod.id,
+            name: prazoMethod.name,
+            type: prazoMethod.type,
+            journal: prazoMethod.journal_id ? prazoMethod.journal_id[1] : null,
+            splitTransactions: Boolean(prazoMethod.split_transactions),
+        },
         product: {
             id: product.id,
             name: product.name,
@@ -325,6 +444,9 @@ async function inspectEnvironment(env) {
         partners: {
             cpf: { id: partnerByRef[CPF_PARTNER_REF].id, ref: CPF_PARTNER_REF },
             cnpj: { id: partnerByRef[CNPJ_PARTNER_REF].id, ref: CNPJ_PARTNER_REF },
+            prazo: prazoByRef[PRAZO_PARTNER_REF],
+            prazoZerado: prazoByRef[PRAZO_ZERADO_PARTNER_REF],
+            prazoExcedido: prazoByRef[PRAZO_EXCEDIDO_PARTNER_REF],
         },
         middleware: {
             origin: new URL(env.middlewareUrl).origin,
@@ -341,7 +463,9 @@ function describeInspection(inspection) {
         company: inspection.company,
         config: inspection.config,
         paymentMethod: inspection.paymentMethod,
+        prazoPaymentMethod: inspection.prazoPaymentMethod,
         product: inspection.product,
+        partners: inspection.partners,
         middleware: inspection.middleware,
     };
 }
@@ -349,6 +473,10 @@ function describeInspection(inspection) {
 module.exports = {
     CPF_PARTNER_REF,
     CNPJ_PARTNER_REF,
+    PRAZO_EXCEDIDO_PARTNER_REF,
+    PRAZO_PARTNER_REF,
+    PRAZO_PARTNER_REFS,
+    PRAZO_ZERADO_PARTNER_REF,
     REQUIRED_GROUPS,
     describeInspection,
     inspectEnvironment,

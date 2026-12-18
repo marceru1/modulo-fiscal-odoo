@@ -175,6 +175,64 @@ async function selectPaymentMethod(page, paymentMethodName) {
 }
 
 /**
+ * Seleciona o cliente do pedido pela lista de parceiros do core.
+ *
+ * O botão `.partner-button` da PaymentScreen abre o PartnerList
+ * (payment_screen.xml:100-107 → pos_store.selectPartner). O diálogo filtra os
+ * parceiros já carregados pelo pos.config (`get_limited_partners_loading`,
+ * pos_config.py:864-882, default 100); para um cliente fora dessa janela, o
+ * Enter na busca dispara `getNewPartners` (partner_list.js:125-151) e o
+ * data service mescla o resultado no modelo local.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} partnerName
+ */
+async function selectPartner(page, partnerName) {
+    const button = page.locator('.payment-screen .partner-button').first();
+    await button.waitFor({ state: 'visible', timeout: UI_TIMEOUT });
+    await button.click();
+
+    // `bodyClass` do Dialog (partner_list.xml) vira a classe do CORPO; o input
+    // de busca fica no header do diálogo, fora do `.partner-list`. Por isso o
+    // escopo é o modal inteiro, não o corpo.
+    const dialog = page
+        .locator('.modal')
+        .filter({ has: page.locator('.partner-list') })
+        .first();
+    await dialog.waitFor({ state: 'visible', timeout: 15_000 });
+    const search = dialog
+        .getByPlaceholder(/Search Customers|Buscar clientes/i)
+        .first();
+    await search.waitFor({ state: 'visible', timeout: 15_000 });
+    await search.fill(partnerName);
+
+    // O Input do web aplica o texto ao state após debounce (100ms); a seção
+    // "Search more" só existe com state.query preenchido, então ela é o sinal
+    // observável de que a busca local já foi aplicada. O Enter seguinte
+    // consulta o servidor mesmo quando o cliente já está na janela carregada
+    // (idempotente para a lista).
+    await expect(dialog.locator('.search-more-button')).toBeVisible({ timeout: 15_000 });
+    await search.press('Enter');
+
+    const row = dialog
+        .locator('tr.partner-line')
+        .filter({ hasText: partnerName })
+        .first();
+    await row.waitFor({ state: 'visible', timeout: 30_000 });
+    await row.click();
+    await dialog.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => {});
+
+    // Prova observável de que o pedido recebeu o parceiro: a checagem de
+    // limite do módulo lê `order.get_partner()` antes de validar.
+    await expect
+        .poll(
+            async () => (await button.innerText().catch(() => '')).trim(),
+            { timeout: 15_000, intervals: [100, 250, 500] }
+        )
+        .toContain(partnerName);
+}
+
+/**
  * Aciona o botão nativo "Validate" da PaymentScreen.
  * @param {import('@playwright/test').Page} page
  */
@@ -661,6 +719,7 @@ module.exports = {
     readReceiptTotals,
     reprintFromTicketScreen,
     selectPaidOrdersFilter,
+    selectPartner,
     selectPaymentMethod,
     setSelectedPaymentAmount,
     startNewOrder,

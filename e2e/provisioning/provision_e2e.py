@@ -14,8 +14,13 @@ O que garante (idempotente — rodar de novo não duplica):
 - usuário interno e2e com grupos mínimos (vender/abrir/fechar/consultar);
 - dados fiscais mínimos da empresa de teste (somente campos VAZIOS);
 - diário de caixa + meio de pagamento em dinheiro;
-- caixa (pos.config) serial com cash control;
-- produto fiscal e clientes sintéticos com CPF/CNPJ válidos.
+- meio de pagamento A Prazo (`pay_later`, sem diário — é assim que o core
+  deriva o tipo, ver `pos_payment_method.py:103-110`);
+- caixa (pos.config) serial com cash control e os dois meios;
+- produto fiscal e clientes sintéticos com CPF/CNPJ válidos;
+- parceiros da conta a prazo com `credit_limit` (um dentro do limite da venda
+  de teste, um zerado e um abaixo do preço do produto, para o cenário de
+  bloqueio).
 
 Senha:
 - primeira execução: gera senha longa e grava no arquivo 0600 fora do repo;
@@ -33,6 +38,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from odoo import fields
+
 PREFIX = "[e2e-provision]"
 
 DEFAULT_EMAIL = "playwright-pdv@example.test"
@@ -41,6 +48,13 @@ DEFAULT_POS_CONFIG = "E2E Playwright Caixa"
 DEFAULT_CASH_JOURNAL = "E2E Caixa"
 DEFAULT_CASH_JOURNAL_CODE = "E2EC"
 DEFAULT_PAYMENT_METHOD = "E2E Dinheiro"
+# O tipo `pay_later` NÃO é gravado: o core o deriva de journal_id vazio
+# (`@api.depends('journal_id','split_transactions')` em
+# addons/point_of_sale/models/pos_payment_method.py:103-110).
+DEFAULT_PAYMENT_METHOD_PRAZO = "E2E A Prazo"
+PRAZO_REF = "E2E-PRAZO"
+PRAZO_ZERADO_REF = "E2E-PRAZO-ZERADO"
+PRAZO_EXCEDIDO_REF = "E2E-PRAZO-EXCEDIDO"
 DEFAULT_PRODUCT_REF = "E2E-NFCE-01"
 DEFAULT_PRODUCT_NAME = "E2E Produto Fiscal"
 DEFAULT_CPF = "52998224725"
@@ -54,13 +68,51 @@ def log(message):
     print("%s %s" % (PREFIX, message))
 
 
+def _values_pending(record, values):
+    """Devolve só os campos cujo valor difere do registro.
+
+    Idempotência de verdade: reexecutar o provisionamento com um caixa aberto
+    não pode reescrever um meio de pagamento já correto — o core recusa
+    ``write`` em pos.payment.method com sessão aberta
+    (addons/point_of_sale/models/pos_payment_method.py:136-145). O mesmo vale
+    para pos.config: campos proibidos com sessão aberta só passam pelo
+    contexto de bypass.
+    """
+    pending = {}
+    for field, value in values.items():
+        current = record[field]
+        if isinstance(value, (list, tuple)) and value and isinstance(value[0], (list, tuple)):
+            command = value[0][0]
+            ids = value[0][2] if len(value[0]) > 2 else []
+            if command == fields.Command.SET and sorted(current.ids) == sorted(ids or []):
+                continue
+            pending[field] = value
+            continue
+        if hasattr(current, "_fields"):
+            # many2one: compara id; o registro pode vir como recordset ou id.
+            current_id = current.id or False
+            incoming_id = value.id if hasattr(value, "id") else (value or False)
+            if current_id == incoming_id:
+                continue
+            pending[field] = value
+            continue
+        if current == value:
+            continue
+        pending[field] = value
+    return pending
+
+
 def apply_write(record, values, label):
-    """Escreve somente quando não é DRY-RUN; sempre registra o que faria."""
-    if DRY_RUN:
-        log("%s: atualizaria %s" % (label, ", ".join(sorted(values))))
+    """Escreve apenas o que difere; em DRY-RUN só relata o que faria."""
+    pending = _values_pending(record, values)
+    if not pending:
+        log("%s: já está conforme." % label)
         return record
-    record.write(values)
-    log("%s: atualizado (%s)" % (label, ", ".join(sorted(values))))
+    if DRY_RUN:
+        log("%s: atualizaria %s" % (label, ", ".join(sorted(pending))))
+        return record
+    record.write(pending)
+    log("%s: atualizado (%s)" % (label, ", ".join(sorted(pending))))
     return record
 
 
@@ -103,6 +155,16 @@ POS_CONFIG_NAME = env_text("ODOO_E2E_POS_CONFIG", DEFAULT_POS_CONFIG)
 CASH_JOURNAL_NAME = env_text("ODOO_E2E_CASH_JOURNAL", DEFAULT_CASH_JOURNAL)
 CASH_JOURNAL_CODE = env_text("ODOO_E2E_CASH_JOURNAL_CODE", DEFAULT_CASH_JOURNAL_CODE)
 PAYMENT_METHOD_NAME = env_text("ODOO_E2E_PAYMENT_METHOD", DEFAULT_PAYMENT_METHOD)
+PAYMENT_METHOD_PRAZO_NAME = env_text(
+    "ODOO_E2E_PAYMENT_METHOD_PRAZO", DEFAULT_PAYMENT_METHOD_PRAZO
+)
+# Limite do parceiro "E2E Prazo" (venda de teste = preço do produto). O default
+# mantém folga para várias execuções: cada venda a prazo bem-sucedida ACRESCENTA
+# ao saldo do contato (faturas postadas), e o provisionamento não apaga débito.
+PRAZO_LIMIT = env_float("ODOO_E2E_PRAZO_LIMIT", 100.0)
+# Limite abaixo do preço do produto: bloqueio determinístico, sem depender do
+# saldo acumulado (10,00 > 5,00 em qualquer execução).
+PRAZO_EXCEDIDO_LIMIT = env_float("ODOO_E2E_PRAZO_EXCEDIDO_LIMIT", 5.0)
 PRODUCT_REF = env_text("ODOO_E2E_PRODUCT_REF", DEFAULT_PRODUCT_REF)
 PRODUCT_NAME = env_text("ODOO_E2E_PRODUCT_NAME", DEFAULT_PRODUCT_NAME)
 PRODUCT_PRICE = env_float("ODOO_E2E_PRODUCT_PRICE", 10.0)
@@ -325,6 +387,49 @@ def ensure_payment_method(env, company, journal):
     return method
 
 
+def ensure_pay_later_method(env, company):
+    """Meio de pagamento A Prazo (``pay_later``) do caixa e2e.
+
+    O core NÃO tem um campo gravado de tipo: ``type`` é computado de
+    ``journal_id`` — sem diário, vira ``pay_later``
+    (addons/point_of_sale/models/pos_payment_method.py:103-110). Por isso o
+    método é criado com ``journal_id`` vazio e ``split_transactions`` (mesmo
+    shape do "Customer Account" que o core cria em
+    pos_config.py:998-1007). Não é "journal crediário": não existe diário
+    desse tipo no core; usar um diário cash/bank mudaria o tipo para
+    cash/bank e o fluxo a prazo do módulo nunca seria exercido.
+    """
+    method = env["pos.payment.method"].with_context(active_test=False).search(
+        [("name", "=", PAYMENT_METHOD_PRAZO_NAME), ("company_id", "=", company.id)],
+        limit=2,
+    )
+    if len(method) > 1:
+        fail("mais de um meio de pagamento %r na empresa." % PAYMENT_METHOD_PRAZO_NAME)
+    vals = {
+        "name": PAYMENT_METHOD_PRAZO_NAME,
+        "company_id": company.id,
+        "journal_id": False,
+        "split_transactions": True,
+        "payment_method_type": "none",
+        "active": True,
+    }
+    if DRY_RUN and not method:
+        log("criaria o meio de pagamento %r (A Prazo/pay_later)." % PAYMENT_METHOD_PRAZO_NAME)
+        return None
+    if method:
+        apply_write(method, vals, "meio de pagamento %r" % PAYMENT_METHOD_PRAZO_NAME)
+        log("meio de pagamento %r reconciliado (id=%s)." % (PAYMENT_METHOD_PRAZO_NAME, method.id))
+    else:
+        method = env["pos.payment.method"].with_company(company).create(vals)
+        log("meio de pagamento %r criado (id=%s)." % (PAYMENT_METHOD_PRAZO_NAME, method.id))
+    if not DRY_RUN and method.type != "pay_later":
+        fail(
+            "meio de pagamento %r não ficou pay_later (type=%s); confira journal_id vazio."
+            % (PAYMENT_METHOD_PRAZO_NAME, method.type)
+        )
+    return method
+
+
 def ensure_product(env, company):
     ncm = env["br.ncm"].search([("code", "=", NCM_CODE)], limit=1)
     if not ncm:
@@ -365,30 +470,44 @@ def ensure_product(env, company):
     return template
 
 
-def ensure_partner(env, ref, name, document):
+def ensure_partner(env, company, ref, name, document=None, credit_limit=None):
     partner = env["res.partner"].with_context(active_test=False).search([("ref", "=", ref)], limit=2)
     if len(partner) > 1:
         fail("mais de um parceiro com ref=%r." % ref)
     vals = {
         "name": name,
         "ref": ref,
-        "vat": document,
         "customer_rank": 1,
         "active": True,
     }
+    if document:
+        vals["vat"] = document
+    if credit_limit is not None:
+        # credit_limit é company_dependent e restrito aos grupos de
+        # contabilidade no formulário; o shell roda como superusuário e usa o
+        # contexto da empresa e2e para gravar o valor certo.
+        vals["credit_limit"] = credit_limit
     if DRY_RUN and not partner:
-        log("criaria o cliente sintético %r (%s)." % (ref, name))
+        log(
+            "criaria o cliente sintético %r (%s%s)."
+            % (
+                ref,
+                name,
+                "" if credit_limit is None else ", limite %.2f" % credit_limit,
+            )
+        )
         return None
+    record = partner.with_company(company) if partner else env["res.partner"].with_company(company)
     if partner:
-        apply_write(partner, vals, "cliente %r" % ref)
+        apply_write(record, vals, "cliente %r" % ref)
         log("cliente %r reconciliado (id=%s)." % (ref, partner.id))
     else:
-        partner = env["res.partner"].create(vals)
+        partner = record.create(vals)
         log("cliente %r criado (id=%s)." % (ref, partner.id))
     return partner
 
 
-def ensure_pos_config(env, company, payment_method):
+def ensure_pos_config(env, company, payment_methods):
     config = env["pos.config"].with_context(active_test=False).search(
         [("name", "=", POS_CONFIG_NAME), ("company_id", "=", company.id)], limit=2
     )
@@ -403,7 +522,7 @@ def ensure_pos_config(env, company, payment_method):
         # for compartilhada com outros roteiros que usem o MESMO caixa, a
         # reconciliacao pode interferir neles. Revisar antes de rodar em base
         # compartilhada (nao alterar as cegas).
-        "payment_method_ids": [(6, 0, [payment_method.id])],
+        "payment_method_ids": [(6, 0, [method.id for method in payment_methods])],
         "active": True,
         "module_pos_restaurant": False,
         "is_order_printer": False,
@@ -433,7 +552,15 @@ def ensure_pos_config(env, company, payment_method):
         config = env["pos.config"].with_company(company).create(vals)
         log("caixa %r criado (id=%s)." % (POS_CONFIG_NAME, config.id))
     else:
-        apply_write(config, vals, "caixa %r" % POS_CONFIG_NAME)
+        # Sessão aberta proíbe mudar payment_method_ids por padrão
+        # (pos_config.py:503-512); o contexto de bypass existe para ajustes
+        # programáticos no caixa. O frontend do PDV recarrega a lista de meios
+        # ao abrir uma nova sessão de navegador.
+        apply_write(
+            config.with_context(bypass_payment_method_ids_forbidden_change=True),
+            vals,
+            "caixa %r" % POS_CONFIG_NAME,
+        )
         log("caixa %r reconciliado (id=%s)." % (POS_CONFIG_NAME, config.id))
     if not DRY_RUN and not config.cash_control:
         fail("caixa %r sem cash_control após reconciliar os meios de pagamento." % POS_CONFIG_NAME)
@@ -458,6 +585,7 @@ def write_secret_file(env, company, config, password, password_known):
         ("ODOO_E2E_POS_CONFIG", POS_CONFIG_NAME),
         ("ODOO_E2E_PRODUCT_REF", PRODUCT_REF),
         ("ODOO_E2E_PAYMENT_METHOD", PAYMENT_METHOD_NAME),
+        ("ODOO_E2E_PAYMENT_METHOD_PRAZO", PAYMENT_METHOD_PRAZO_NAME),
         ("ODOO_E2E_CPF", CPF),
         ("ODOO_E2E_CNPJ", CNPJ),
         ("ODOO_E2E_MIDDLEWARE_URL", middleware_url),
@@ -496,6 +624,7 @@ def write_secret_file(env, company, config, password, password_known):
         "ODOO_E2E_POS_CONFIG",
         "ODOO_E2E_PRODUCT_REF",
         "ODOO_E2E_PAYMENT_METHOD",
+        "ODOO_E2E_PAYMENT_METHOD_PRAZO",
         "ODOO_E2E_CPF",
         "ODOO_E2E_CNPJ",
         "ODOO_E2E_MIDDLEWARE_URL",
@@ -543,11 +672,29 @@ def main():
     user, password, password_known = ensure_user(env, company)
     journal = ensure_cash_journal(env, company)
     payment_method = ensure_payment_method(env, company, journal) if journal else None
-    if payment_method:
+    pay_later_method = ensure_pay_later_method(env, company) if journal else None
+    if payment_method and pay_later_method:
         ensure_product(env, company)
-        ensure_partner(env, "E2E-CPF", "E2E Consumidor CPF", CPF)
-        ensure_partner(env, "E2E-CNPJ", "E2E Consumidor CNPJ", CNPJ)
-        config = ensure_pos_config(env, company, payment_method)
+        ensure_partner(env, company, "E2E-CPF", "E2E Consumidor CPF", CPF)
+        ensure_partner(env, company, "E2E-CNPJ", "E2E Consumidor CNPJ", CNPJ)
+        # Conta a prazo (PDV-08): a conta vive no CONTATO e o limite é o
+        # credit_limit nativo (spec prazo-por-contato, DEC-G). O provisionamento
+        # NÃO reseta saldo/faturas: cada execução bem-sucedida do e2e soma ao
+        # saldo, então o limite abaixo tem folga (ODOO_E2E_PRAZO_LIMIT).
+        ensure_partner(
+            env, company, PRAZO_REF, "E2E Prazo", credit_limit=PRAZO_LIMIT
+        )
+        ensure_partner(
+            env, company, PRAZO_ZERADO_REF, "E2E Prazo Zerado", credit_limit=0.0
+        )
+        ensure_partner(
+            env,
+            company,
+            PRAZO_EXCEDIDO_REF,
+            "E2E Prazo Excedido",
+            credit_limit=PRAZO_EXCEDIDO_LIMIT,
+        )
+        config = ensure_pos_config(env, company, [payment_method, pay_later_method])
     else:
         config = None
 

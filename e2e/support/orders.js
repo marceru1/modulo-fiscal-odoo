@@ -17,9 +17,16 @@ const ORDER_FIELDS = [
     'name',
     'pos_reference',
     'state',
+    'partner_id',
+    'session_id',
     'amount_total',
     'amount_paid',
     'amount_return',
+    // Fatura nativa do crediário (PDV-08): o core gera e posta a account.move
+    // quando to_invoice=true e o módulo grava o número nas movimentações a
+    // prazo (_set_prazo_fatura_name, pos_order.py:315-340).
+    'to_invoice',
+    'account_move',
     // Ajustes de valor que compõem o amount_total (pos_order.py: acréscimo =
     // vOutro, desconto = vDesc); o PDV-03 os confere no backend.
     'x_amount_other_value',
@@ -220,6 +227,134 @@ async function waitForOrderByDocument(rpc, options) {
 }
 
 /**
+ * Espera o pedido pago do PARCEIRO a partir do watermark de id (PDV-08).
+ *
+ * A venda a prazo é non-fiscal, então o cupom não é a fonte da identidade: o
+ * pedido é procurado no backend ANTES de aguardar a tela de recibo, com o
+ * parceiro da fixture e a janela de ids capturada antes da venda. O mesmo
+ * watermark evita casar uma venda anterior do mesmo parceiro em execuções
+ * repetidas.
+ *
+ * @param {import('./odoo-rpc').OdooRpc} rpc
+ * @param {{
+ *   partnerId: number,
+ *   minId?: number,
+ *   companyId?: number,
+ *   configId?: number,
+ *   timeoutMs?: number
+ * }} options
+ */
+async function waitForOrderByPartner(rpc, options) {
+    const timeoutMs = options.timeoutMs || 60_000;
+    const domain = [
+        ['state', 'in', ['paid', 'done', 'invoiced']],
+        ['partner_id', '=', options.partnerId],
+    ];
+    if (options.companyId) {
+        domain.push(['company_id', '=', options.companyId]);
+    }
+    if (options.configId) {
+        domain.push(['config_id', '=', options.configId]);
+    }
+    if (options.minId) {
+        domain.push(['id', '>', options.minId]);
+    }
+
+    let order = null;
+    let lastError = null;
+    try {
+        await expect
+            .poll(
+                async () => {
+                    try {
+                        const rows = await rpc.searchRead(
+                            'pos.order',
+                            domain,
+                            ORDER_FIELDS,
+                            { limit: 2, order: 'id desc' }
+                        );
+                        if (rows.length > 1) {
+                            throw new Error(
+                                'Mais de um pedido do parceiro na janela do cenário; ' +
+                                    'rode a limpeza opt-in (ODOO_E2E_CLEANUP=1) na base de teste.'
+                            );
+                        }
+                        order = rows[0] || null;
+                        lastError = null;
+                    } catch (error) {
+                        lastError = error;
+                        return false;
+                    }
+                    return order !== null;
+                },
+                { timeout: timeoutMs, intervals: [500, 1_000] }
+            )
+            .toBe(true);
+    } catch {
+        throw new Error(
+            `Pedido do parceiro ${options.partnerId} não apareceu no backend em ${timeoutMs}ms.` +
+                (lastError ? ` Último erro: ${lastError.message}` : '')
+        );
+    }
+    return order;
+}
+
+/**
+ * Lê a fatura nativa ligada ao pedido. O core só a cria quando to_invoice=true
+ * (`_generate_pos_order_invoice`, pos_order.py:994-1010); o pedido a prazo do
+ * módulo força to_invoice no frontend.
+ * @param {import('./odoo-rpc').OdooRpc} rpc
+ * @param {object} order pedido com account_move
+ */
+async function readOrderInvoice(rpc, order) {
+    if (!order.account_move) {
+        return null;
+    }
+    const [invoice] = await rpc.read('account.move', [order.account_move[0]], [
+        'name',
+        'state',
+        'payment_state',
+        'amount_total',
+        'partner_id',
+        'invoice_date',
+    ]);
+    return invoice || null;
+}
+
+/**
+ * Lê as movimentações a prazo do pedido (`x.prazo.movimentacao`).
+ * @param {import('./odoo-rpc').OdooRpc} rpc
+ * @param {{posReference: string, partnerId: number}} options
+ */
+async function readPrazoMovimentos(rpc, options) {
+    return rpc.searchRead(
+        'x.prazo.movimentacao',
+        [
+            ['pos_reference', '=', options.posReference],
+            ['partner_id', '=', options.partnerId],
+        ],
+        ['partner_id', 'valor', 'tipo', 'pos_reference', 'session_id', 'fatura_name'],
+        { limit: 10, order: 'id asc' }
+    );
+}
+
+/**
+ * Saldo e limite do contato pelo seam público do PDV
+ * (res_partner.py:232-262). O usuário e2e não lê credit/credit_limit direto
+ * (grupos de contabilidade), por isso a leitura passa pelo mesmo método que o
+ * caixa usa.
+ * @param {import('./odoo-rpc').OdooRpc} rpc
+ * @param {number} partnerId
+ */
+async function readPartnerCredit(rpc, partnerId) {
+    const data = await rpc.callKw('res.partner', 'prazo_limite_credito', [partnerId]);
+    return {
+        credit: Number(data.credit || 0),
+        creditLimit: Number(data.credit_limit || 0),
+    };
+}
+
+/**
  * Espera o status fiscal persistido (usado por PDV-01/PDV-02 quando
  * ODOO_E2E_EXPECT_FISCAL_STATUS está definido). Mesmo padrão de polling do
  * restante da suíte; o timeout é teto.
@@ -396,9 +531,13 @@ module.exports = {
     findOrderByReference,
     maxOrderId,
     openOrderInBackend,
+    readOrderInvoice,
     readOrderNameFromForm,
     readOrderPayments,
+    readPartnerCredit,
+    readPrazoMovimentos,
     waitForExpectedFiscalStatus,
     waitForOrder,
     waitForOrderByDocument,
+    waitForOrderByPartner,
 };
