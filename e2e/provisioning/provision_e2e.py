@@ -143,7 +143,7 @@ def resolve_company(env):
     return env.company
 
 
-def fill_company_fiscal(company):
+def fill_company_fiscal(env, company):
     """Preenche SOMENTE campos vazios; nunca sobrescreve cadastro existente."""
     updates = {}
     if not company.country_id:
@@ -491,7 +491,7 @@ def main():
     log("modo: %s" % ("DRY-RUN (defina ODOO_E2E_PROVISION=1 para aplicar)" if DRY_RUN else "APLICAR"))
     company = resolve_company(env)
     if FILL_COMPANY:
-        company = fill_company_fiscal(company)
+        company = fill_company_fiscal(env, company)
     else:
         log("ODOO_E2E_FILL_COMPANY=0: dados fiscais da empresa não serão completados.")
 
